@@ -893,6 +893,7 @@ const DEFAULT_CONFIG = {
   free: { perMonth: 12, maxChars: 600, previews: 20, library: 5, music: false, srt: false, projects: 2 },
   pro: { maxChars: 5000 },
   limits: { bytesPerRequest: 3500 },
+  serverUrl: '',
   models: ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'],
   legacyModel: 'gemini-2.5-flash-preview-tts',
   textModel: 'gemini-3.8-flash',
@@ -1149,6 +1150,26 @@ async function encodeMp3(buf, kbps) {
   return new Blob(out.filter((b) => b.length), { type: 'audio/mpeg' });
 }
 
+/* ---------- server mode ---------- */
+const SERVER = () => String(CONFIG.serverUrl || '').replace(/\/+$/, '');
+const serverMode = () => !!SERVER();
+function deviceId() {
+  let id = LS.get('device', '');
+  if (!id) { id = 'd' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); LS.set('device', id); }
+  return id;
+}
+async function serverCall(path, body) {
+  const res = await fetch(SERVER() + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.assign({ deviceId: deviceId() }, body || {}))
+  });
+  const txt = await res.text();
+  let data = {};
+  try { data = JSON.parse(txt); } catch (e) {}
+  return { ok: res.ok, status: res.status, data, raw: txt };
+}
+
 /* ---------- engine: Gemini TTS ---------- */
 class ApiError extends Error {
   constructor(status, body, msg) { super(msg || ('HTTP ' + status)); this.status = status; this.body = body; }
@@ -1254,6 +1275,16 @@ async function audioResultToBuffer(a) {
 
 /** one engine call with automatic model fallback */
 async function engineCall({ turns, speakers }) {
+  if (serverMode()) {
+    const r = await serverCall('/tts', { turns, speakers, model: S.model || undefined });
+    if (!r.ok) {
+      const e = new ApiError(r.status, r.raw, (r.data && (r.data.message || r.data.error)) || 'السيرفر رفض الطلب');
+      if (r.data && r.data.access) e.access = r.data.access;
+      throw e;
+    }
+    if (r.data.access) { S.access = r.data.access; if (typeof renderQuota === 'function') renderQuota(); }
+    return await audioResultToBuffer({ data: r.data.audio, mime: r.data.mime });
+  }
   const models = S.model ? [S.model] : CONFIG.models.slice();
   let lastErr = null;
   for (const m of models) {
@@ -1368,6 +1399,14 @@ function logUse(entry) {
   const log = LS.get('log', []);
   log.unshift(Object.assign({ at: Date.now() }, entry));
   LS.set('log', log.slice(0, 200));
+}
+
+/* preview through the server when one is configured (not charged) */
+async function previewCall({ turns, speakers }) {
+  if (!serverMode()) return await engineCall({ turns, speakers });
+  const r = await serverCall('/preview', { turns, speakers });
+  if (!r.ok) throw new ApiError(r.status, r.raw, (r.data && r.data.error) || 'preview_failed');
+  return await audioResultToBuffer({ data: r.data.audio, mime: r.data.mime });
 }
 /* =========================================================
    جزء 2: دكتور السكريبت المصري · المخرج العربي · الموسيقى · SRT
@@ -1907,6 +1946,20 @@ function scenesInto(el, activeId, onPick) {
 /* ---------- quota ---------- */
 function renderQuota() {
   const q = $('#quotaChip'), t = $('#quotaText');
+  if (serverMode()) {
+    q.style.display = '';
+    const a = S.access;
+    if (!a) { q.classList.remove('pro'); t.innerHTML = '…'; return; }
+    if (a.unlimited) { q.classList.add('pro'); t.innerHTML = 'بريميوم · <b>مفتوح</b>'; return; }
+    q.classList.remove('pro');
+    if (a.plan === 'trial') {
+      const hrs = Math.max(0, Math.ceil((a.trialEndsAt - Date.now()) / 36e5));
+      t.innerHTML = 'تجربة · <b>' + a.remaining + '</b> من 3 · باقي ' + hrs + ' ساعة';
+    } else {
+      t.innerHTML = 'متبقي <b>' + a.remaining + '</b> توليدة';
+    }
+    return;
+  }
   if (!S.key) { q.style.display = 'none'; return; }
   q.style.display = '';
   if (isPro()) { q.classList.add('pro'); t.innerHTML = 'خطة شهرية · <b>مفتوحة</b>'; }
@@ -2058,7 +2111,7 @@ async function previewVoice(id, btn) {
       if (!isPro() && S.usage.previews >= CONFIG.free.previews) { toast('وصلتي لحد المعاينات المجانية الشهر ده'); return; }
       if (btn) btn.classList.add('busy');
       toast('بيتولد عيّنة من ' + id + '…');
-      const buf = await engineCall({ turns: [{ text: PREVIEW_TEXT[lang.id] || PREVIEW_TEXT['ar-EG'], style: 'friendly, natural' }], speakers: [{ voice: id, language: lang.code || undefined }] });
+      const buf = await previewCall({ turns: [{ text: PREVIEW_TEXT[lang.id] || PREVIEW_TEXT['ar-EG'], style: 'friendly, natural' }], speakers: [{ voice: id, language: lang.code || undefined }] });
       const blob = new Blob([bufferToWav(buf)], { type: 'audio/wav' });
       rec = { id: cacheId, blob };
       await idbPut('previews', rec);
@@ -2117,9 +2170,11 @@ function openSettings() {
   openSheet(
     '<div class="grab"></div>' +
     '<div class="sheet-head"><h2>الإعدادات</h2><button class="x" data-close="1">✕</button></div>' +
-    '<div class="field"><div class="label"><span>مفتاح Google</span><span class="sub">' + (S.key ? 'محفوظ على جهازك' : 'لسه مش متسجل') + '</span></div>' +
+    (serverMode()
+      ? '<div class="field"><div class="label"><span>المحرك</span><span class="sub">متظبط على السيرفر</span></div><div class="panel" style="padding:12px;border-radius:14px;background:rgba(6,9,22,.5);font-size:13px;color:var(--muted)">الصوت بيتولد من مفتاح محفوظ على السيرفر — مش محتاجة مفتاح على جهازك.</div></div>'
+      : '<div class="field"><div class="label"><span>مفتاح Google</span><span class="sub">' + (S.key ? 'محفوظ على جهازك' : 'لسه مش متسجل') + '</span></div>' +
     '<input class="inp" id="keyIn" dir="ltr" style="text-align:left" placeholder="AIza…" value="' + esc(S.key) + '">' +
-    '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm primary" id="keySave">حفظ</button><button class="btn sm" id="keyClear">مسح</button></div></div>' +
+    '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm primary" id="keySave">حفظ</button><button class="btn sm" id="keyClear">مسح</button></div></div>') +
     '<div class="field"><div class="label"><span>المحرك</span></div><div class="chips" id="modelChips"></div></div>' +
     '<div class="divider"></div>' +
     '<div class="field"><div class="label"><span>الخطة</span></div><div id="planState" style="font-size:13px;color:var(--muted)"></div></div>' +
@@ -2129,7 +2184,8 @@ function openSettings() {
     '<div class="note"><span class="i">ⓘ</span><span>الإصدار ' + esc(CONFIG.version) + ' · المحرك الحالي: ' + esc(S.modelUsed || 'تلقائي') + '</span></div>' +
     '<button class="btn ghost block" id="resetAll" style="margin-top:14px">مسح بيانات التطبيق</button>'
   );
-  $('#keySave').onclick = async () => {
+  const kSave = $('#keySave');
+  if (kSave) kSave.onclick = async () => {
     const v = $('#keyIn').value.trim();
     if (!v) return toast('اكتبي المفتاح', 'bad');
     $('#keySave').textContent = 'بيتأكد…';
@@ -2140,7 +2196,8 @@ function openSettings() {
     toast('المفتاح شغال ✓', 'good');
     closeSheet(); boot();
   };
-  $('#keyClear').onclick = () => { S.key = ''; LS.set('key', ''); $('#keyIn').value = ''; toast('اتمسح'); };
+  const kClear = $('#keyClear');
+  if (kClear) kClear.onclick = () => { S.key = ''; LS.set('key', ''); $('#keyIn').value = ''; toast('اتمسح'); };
   chipsInto($('#modelChips'), [{ id: '', label: 'تلقائي' }, { id: 'gemini-3.8-flash-tts', label: '3.8 Flash' }, { id: 'gemini-3.1-flash-tts-preview', label: '3.1 Flash' }, { id: CONFIG.legacyModel, label: '2.5 Flash' }], S.model, (id) => { S.model = id; LS.set('model', id); openSettings(); });
   $('#planState').innerHTML = isPro() ? 'خطة شهرية مفتوحة' + (S.planExpires ? ' لحد ' + new Date(S.planExpires).toLocaleDateString('ar-EG') : '') : 'مجانية — استخدمتي ' + S.usage.used + ' من ' + CONFIG.free.perMonth + ' الشهر ده';
   $('#adminOpen').onclick = openAdmin;
@@ -2395,6 +2452,14 @@ function tick() {
 
 /* ---------- generation ---------- */
 function guard(needChars) {
+  if (serverMode()) {
+    if (needChars === 0) { toast('اكتبي النص الأول', 'bad'); return false; }
+    const maxS = limits().maxChars;
+    if (needChars > maxS) { toast('النص أطول من الحد (' + maxS + ' حرف).', 'bad'); return false; }
+    if (!S.access) { toast('بنتأكد من حسابك، جرّبي تاني بعد لحظة', 'bad'); refreshSession(); return false; }
+    if (S.access.expired) { openPaywall(reasonText(S.access.reason)); return false; }
+    return true;
+  }
   if (!S.key) { openSetup(); return false; }
   if (needChars === 0) { toast('اكتبي النص الأول', 'bad'); return false; }
   const max = limits().maxChars;
@@ -2562,8 +2627,8 @@ async function renderLibrary() {
 function renderPlans() {
   const price = CONFIG.prices.monthly, cur = CONFIG.prices.currency;
   $('#plansWrap').innerHTML =
-    '<div class="plan"><h3>مجاني</h3><div class="price">0 <small>' + esc(cur) + '</small></div>' +
-    '<ul><li><span class="tick">✓</span> ' + CONFIG.free.perMonth + ' توليدة في الشهر</li>' +
+    '<div class="plan"><h3>تجربة</h3><div class="price">0 <small>' + esc(cur) + '</small></div>' +
+    '<ul><li><span class="tick">✓</span> ' + (serverMode() ? '48 ساعة و3 توليدات' : CONFIG.free.perMonth + ' توليدة في الشهر') + '</li>' +
     '<li><span class="tick">✓</span> نص لحد ' + CONFIG.free.maxChars + ' حرف</li>' +
     '<li><span class="tick">✓</span> كل الأوضاع والمشاهد والأصوات</li>' +
     '<li><span class="tick">✓</span> تصدير MP3 و WAV</li>' +
@@ -2602,7 +2667,19 @@ function checkCode(code) {
   if (expDays && expDays * 864e5 < Date.now()) return { kind: 'expired' };
   return { kind: m[1] === 'P' ? 'pro' : 'free', expires: expDays ? expDays * 864e5 : 0 };
 }
-function activateCode(raw) {
+async function activateCode(raw) {
+  if (serverMode()) {
+    const code = String(raw || '').trim().toUpperCase();
+    if (!code) { toast('اكتبي الكود', 'bad'); return; }
+    const res = await serverCall('/activate', { code });
+    const map = { bad_code: 'الكود غلط — راجعيه', code_used_up: 'الكود ده استُخدم بالكامل', code_disabled: 'الكود ده متوقف', no_device: 'مشكلة في الجهاز — حدّثي الصفحة' };
+    if (!res.ok) { toast(map[res.data.error] || 'الكود مش مقبول', 'bad'); return; }
+    S.access = res.data;
+    renderQuota(); updateCounts(); renderPlans();
+    toast('اتفتح ✓', 'good');
+    buzz([10, 40, 10]);
+    return;
+  }
   const r = checkCode(raw);
   if (r.kind === 'admin') { openAdmin(); return; }
   if (r.kind === 'bad') { toast('الكود غلط — راجعيه', 'bad'); return; }
@@ -2621,6 +2698,22 @@ function openPaywall(why) {
     '<button class="btn sm" id="pwCode">عندي كود</button></div></div>' +
     '<div class="note"><span class="i">ⓘ</span><span>الدفع: ' + esc(CONFIG.pay.methods) + '</span></div>');
   const b = $('#pwCode'); if (b) b.onclick = () => { closeSheet(); setTab('plans'); setTimeout(() => $('#codeInput').focus(), 300); };
+}
+
+/* ---------- server session ---------- */
+function reasonText(reason) {
+  if (reason === 'trial_time') return 'انتهت الـ 48 ساعة التجربة. عندك كود؟';
+  if (reason === 'trial_used') return 'استخدمتي الـ 3 توليدات التجربة. عندك كود؟';
+  if (reason === 'quota') return 'خلص عدد التوليدات في الكود ده. محتاجة كود جديد.';
+  if (reason === 'premium_expired') return 'انتهت مدة الاشتراك. جدّديه بكود جديد.';
+  return 'محتاجة كود للاستمرار.';
+}
+async function refreshSession() {
+  try {
+    const r = await serverCall('/session', {});
+    if (r.ok && r.data) { S.access = r.data; renderQuota(); updateCounts(); return r.data; }
+  } catch (e) {}
+  return null;
 }
 
 /* ---------- setup ---------- */
@@ -2701,7 +2794,9 @@ function openAdmin() {
   renderAdmin();
 }
 function renderAdmin() {
-  const tabs = [['overview', 'نظرة'], ['voices', 'الأصوات'], ['scenes', 'المشاهد'], ['copy', 'النصوص والأسعار'], ['codes', 'الأكواد'], ['usage', 'الاستخدام']];
+  const tabs = [['overview', 'نظرة'], ['voices', 'الأصوات'], ['scenes', 'المشاهد'], ['copy', 'النصوص والأسعار']]
+    .concat(serverMode() ? [['engine', 'المحرك'], ['scodes', 'الأكواد']] : [['codes', 'الأكواد']])
+    .concat([['usage', 'الاستخدام']]);
   const body = adminBody();
   openSheet('<div class="grab"></div><div class="sheet-head"><h2>لوحة التحكم</h2><button class="x" data-close="1">✕</button></div>' +
     '<div class="chips" style="margin-bottom:14px">' + tabs.map(([id, l]) => '<button class="chip' + (adminTab === id ? ' on' : '') + '" data-atab="' + id + '">' + l + '</button>').join('') + '</div>' +
@@ -2740,6 +2835,23 @@ function adminBody() {
       f('cfAdmin', 'كود الأدمن', CONFIG.adminCode) +
       '<button class="btn primary block" id="cfSave">حفظ التعديلات</button>' +
       '<button class="btn ghost block" id="cfExport" style="margin-top:8px">تصدير الإعدادات (JSON)</button>';
+  }
+  if (adminTab === 'engine') {
+    return '<div class="note" style="margin-top:0"><span class="i">🔑</span><span>حطي مفتاح Google هنا مرة واحدة. بيتخزن مشفّر على السيرفر، ومش بيظهر في التطبيق ولا في الكود.</span></div>' +
+      '<div class="field" style="margin-top:12px"><div class="label"><span>مفتاح Google (Gemini)</span></div>' +
+      '<input class="inp" id="engKey" dir="ltr" style="text-align:left" placeholder="AIza…" autocomplete="off"></div>' +
+      '<button class="btn primary block" id="engSave">حفظ المفتاح على السيرفر</button>' +
+      '<div id="engOut" style="margin-top:10px"></div>' +
+      '<div class="divider"></div><div id="srvStats" style="font-size:12.5px;color:var(--muted)">بيقرا الإحصائيات…</div>';
+  }
+  if (adminTab === 'scodes') {
+    return '<div class="field"><div class="label"><span>توليد أكواد</span></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<select class="inp" id="sLvl" style="max-width:170px"><option value="basic">أولي · 3 توليدات</option><option value="second">ثانوي · 6 توليدات</option><option value="premium">بريميوم · شهر</option></select>' +
+      '<input class="inp" id="sCount" type="number" min="1" max="20" value="1" style="max-width:90px">' +
+      '<button class="btn primary" id="sMake">ولّدي</button></div></div>' +
+      '<div id="sOut"></div>' +
+      '<div class="warnbox" style="margin-top:12px">الأكواد دي متسجلة على السيرفر: بتتوقف لما تستهلك، وتقدري تلغيها، ومحدش يقدر يزوّرها من المتصفح.</div>';
   }
   if (adminTab === 'codes') {
     const codes = LS.get('codes', []);
@@ -2795,6 +2907,32 @@ function adminBind() {
     }, null, 2));
     toast('اتنسخ JSON — بدّليه في ملف config.json', 'good');
   };
+  const ek = $('#engSave');
+  if (ek) ek.onclick = async () => {
+    const key = ($('#engKey').value || '').trim();
+    const tok = await adminSession();
+    if (!tok) return;
+    ek.textContent = 'بيحفظ…';
+    const r = await serverCall('/admin/key', { token: tok, geminiKey: key });
+    ek.textContent = 'حفظ المفتاح على السيرفر';
+    $('#engOut').innerHTML = r.ok
+      ? '<div class="errbox" style="border-color:rgba(99,230,168,.4);background:rgba(99,230,168,.08);color:#d3ffe9">المفتاح اتحفظ ✓ المحرك شغال.</div>'
+      : '<div class="errbox">مش اتحفظ: ' + esc(r.data.error || r.status) + '</div>';
+  };
+  const sm = $('#sMake');
+  if (sm) sm.onclick = async () => {
+    const tok = await adminSession();
+    if (!tok) return;
+    sm.textContent = 'بيولّد…';
+    const r = await serverCall('/admin/codes', { token: tok, level: $('#sLvl').value, count: +$('#sCount').value || 1, days: 30 });
+    sm.textContent = 'ولّدي';
+    if (!r.ok) { $('#sOut').innerHTML = '<div class="errbox">' + esc(r.data.error || r.status) + '</div>'; return; }
+    $('#sOut').innerHTML = '<div class="panel" style="padding:12px;border-radius:14px;background:rgba(6,9,22,.5);margin:10px 0">' +
+      r.data.codes.map((c) => '<code dir="ltr" style="display:block;font-size:15px;color:#ffe0ad;margin:3px 0">' + esc(c) + '</code>').join('') +
+      '<button class="btn sm block" id="sCopy" style="margin-top:10px">انسخي الكل</button></div>';
+    $('#sCopy').onclick = () => { copyText(r.data.codes.join('\n')); toast('اتنسخوا', 'good'); };
+  };
+  if (adminTab === 'engine' && serverMode()) loadServerStats();
   const make = $('#cdMake');
   if (make) make.onclick = () => {
     const days = +$('#cdDays').value, count = clamp(+$('#cdCount').value || 1, 1, 20);
@@ -2811,6 +2949,33 @@ function adminBind() {
     adminTab = 'codes';
   };
 }
+let adminTok = null;
+async function adminSession() {
+  if (adminTok) return adminTok;
+  const code = prompt('كود الأدمن');
+  if (!code) return null;
+  const r = await serverCall('/admin/login', { code });
+  if (!r.ok) { toast('كود الأدمن غلط', 'bad'); return null; }
+  adminTok = r.data.token;
+  return adminTok;
+}
+async function loadServerStats() {
+  const tok = adminTok || await adminSession();
+  if (!tok) return;
+  try {
+    const res = await fetch(SERVER() + '/admin/stats?token=' + encodeURIComponent(tok));
+    const j = await res.json();
+    const el = $('#srvStats');
+    if (!el) return;
+    if (!j.ok) { el.textContent = 'مش قادرة أقرا الإحصائيات'; return; }
+    el.innerHTML = '<div class="meta-chips" style="margin-bottom:8px"><span>أجهزة: ' + (j.totalDevices || 0) + '</span>' +
+      '<span>توليدات الشهر: ' + ((j.months && j.months.generations) || 0) + '</span>' +
+      '<span>أجهزة جديدة: ' + ((j.months && j.months.newDevices) || 0) + '</span></div>' +
+      (j.devices || []).slice(0, 12).map((d) => '<div style="display:flex;gap:8px;font-size:11.5px;padding:6px 8px;border-radius:9px;background:rgba(255,255,255,.05);margin-bottom:5px">' +
+        '<b>' + esc(d.plan) + '</b><span>' + (d.used || 0) + ' توليدة</span><span style="margin-inline-start:auto;color:var(--muted2)">' + new Date(d.lastSeen || d.createdAt).toLocaleDateString('ar-EG') + '</span></div>').join('');
+  } catch (e) {}
+}
+
 function saveConfig() {
   LS.set('cfg', {
     copy: CONFIG.copy, prices: CONFIG.prices, pay: CONFIG.pay, free: CONFIG.free, pro: CONFIG.pro,
@@ -3012,12 +3177,32 @@ function checkHashProject() {
 /* ---------- boot ---------- */
 async function boot() {
   await loadConfig();
+  try {
+    const qs = new URLSearchParams(location.search);
+    const srv = qs.get('server');
+    if (srv) {
+      LS.set('serverUrl', srv.replace(/\/+$/, ''));
+      history.replaceState(null, '', location.pathname + (location.hash || ''));
+    }
+    const saved = LS.get('serverUrl', '');
+    if (saved) CONFIG.serverUrl = saved;
+  } catch (e) {}
   S.plan = LS.get('plan', 'free');
   S.planExpires = LS.get('planExpires', 0);
   if (S.dialogue.a.lang === undefined) S.dialogue.a.lang = 'ar-EG';
   if (S.dialogue.b.lang === undefined) S.dialogue.b.lang = 'ar-EG';
   renderAll();
-  if (!S.key) openSetup(); else setTab(S.tab || 'studio');
+  if (serverMode()) {
+    document.body.classList.remove('setup-mode');
+    $('#view-setup').classList.remove('on');
+    setTab(S.tab && S.tab !== 'setup' ? S.tab : 'studio');
+    await refreshSession();
+    renderQuota(); updateCounts();
+  } else if (!S.key) {
+    openSetup();
+  } else {
+    setTab(S.tab || 'studio');
+  }
   checkHashProject();
 }
 window.addEventListener('DOMContentLoaded', async () => {
