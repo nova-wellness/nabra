@@ -2969,14 +2969,34 @@ function adminBind() {
   };
 }
 let adminTok = null;
+function askCode(title, hint) {
+  return new Promise((resolve) => {
+    openSheet('<div class="grab"></div><div class="sheet-head"><h2>' + esc(title) + '</h2><button class="x" data-close="1">✕</button></div>' +
+      '<div class="field"><div class="label"><span>الكود</span><span class="sub">' + esc(hint || '') + '</span></div>' +
+      '<input class="inp" id="admCodeIn" dir="ltr" style="text-align:left" placeholder="الكود السري" autocomplete="off" spellcheck="false"></div>' +
+      '<button class="btn primary block" id="admCodeGo">دخول</button>');
+    const go = () => { const v = ($('#admCodeIn') || {}).value || ''; closeSheet(); resolve(v.trim() || null); };
+    $('#admCodeGo').onclick = go;
+    const inp = $('#admCodeIn');
+    inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    setTimeout(() => { try { inp.focus(); } catch (e) {} }, 250);
+  });
+}
 async function adminSession() {
   if (adminTok) return adminTok;
-  const code = prompt('كود الأدمن');
+  const code = await askCode('كود الأدمن', 'الكود بتاعك انتي بس');
   if (!code) return null;
   const r = await serverCall('/admin/login', { code });
   if (!r.ok) { toast('كود الأدمن غلط', 'bad'); return null; }
   adminTok = r.data.token;
   return adminTok;
+}
+async function openAdminGuarded() {
+  if (serverMode()) { if (await adminSession()) openAdmin(); return; }
+  const code = await askCode('كود الأدمن', 'الكود بتاعك انتي بس');
+  if (!code) return;
+  if (code.toUpperCase() !== String(CONFIG.adminCode).toUpperCase()) { toast('الكود غلط', 'bad'); return; }
+  openAdmin();
 }
 async function loadServerStats() {
   const tok = adminTok || await adminSession();
