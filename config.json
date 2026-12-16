@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "copy": {
-    "hero": "صوتك بيبدأ من مفتاح واحد",
+    "hero": "صوتك بيبدأ من هنا",
     "plans": "اختاري الخطة اللي تناسبك، والاشتراك بكود بيشتغل على أي جهاز.",
     "contact": "للاشتراك أو أي سؤال، كلميني على واتساب.",
     "freeBlurb": "جرّبي كل حاجة. 12 توليدة في الشهر، من غير كارت."
@@ -31,5 +31,5 @@
   "adminCode": "NABRA-ADMIN-2026",
   "hiddenVoices": [],
   "hiddenScenes": [],
-  "serverUrl": ""
+  "serverUrl": "https://nabra.menomone313.workers.dev"
 }
