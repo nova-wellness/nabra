@@ -532,6 +532,13 @@ body.setup-mode{padding-bottom:32px}
   .scene{max-width:none}
   .vgrid{grid-template-columns:1fr 1fr}
 }
+
+/* ---------- overflow guard: nothing may run off the edge ---------- */
+html,body{max-width:100%;overflow-x:clip}
+.wrap{width:100%;box-sizing:border-box}
+.topbar-in{min-width:0}
+.top-actions{flex:0 0 auto}
+img,svg,canvas,video{max-width:100%}
 </style>
 </head>
 <body>
@@ -911,7 +918,8 @@ const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms || 12); }
 
 /* ---------- config ---------- */
 const DEFAULT_CONFIG = {
-  version: '1.0.0',
+  version: '1.0.2',
+  build: '2026-12-17-a',
   brand: { name: 'نبرة', tag: 'استوديو الصوت' },
   copy: {
     hero: 'صوتك بيبدأ من مفتاح واحد',
@@ -2878,6 +2886,7 @@ function adminBody() {
       '<li><span class="tick">•</span> الاستخدام الشهر ده: ' + S.usage.used + ' توليدة · ' + S.usage.previews + ' معاينة</li>' +
       '<li><span class="tick">•</span> المفتاح: ' + (S.key ? 'متسجل' : 'مش متسجل') + '</li>' +
       '<li><span class="tick">•</span> المحرك: ' + esc(S.modelUsed || 'تلقائي') + '</li>' +
+      '<li><span class="tick">•</span> الشاشة: ' + innerWidth + '×' + innerHeight + ' · دقة ' + (window.devicePixelRatio || 1) + ' · بناء ' + esc(CONFIG.build || CONFIG.version) + '</li>' +
       '<li><span class="tick">•</span> الأصوات المخفية: ' + CONFIG.hiddenVoices.length + ' · المشاهد المخفية: ' + CONFIG.hiddenScenes.length + '</li></ul></div>' +
       '<div class="warnbox" style="margin-top:12px">التعديلات هنا بتتطبق على الجهاز ده فورًا، وبتنزل في ملف الإعدادات اللي تقدر تنشره لكل المستخدمين. مش حماية أمنية — أي حد فاتح كود الصفحة يقدر يشوفها.</div>';
   }

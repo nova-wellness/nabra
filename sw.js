@@ -1,7 +1,7 @@
 /* نبرة — service worker
    Document requests are network-first so a new deploy lands immediately,
    even for an installed shortcut. Static assets stay cache-first. */
-const CACHE = 'nabra-v3';
+const CACHE = 'nabra-v4';
 const ASSETS = ['./manifest.json', './icon.svg', './icon-192.png', './icon-512.png', './config.json'];
 
 self.addEventListener('install', (e) => {
