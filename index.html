@@ -1087,7 +1087,7 @@ function planActive() {
   }
   return false;
 }
-const isPro = () => planActive();
+const isPro = () => planActive() || !!(serverMode() && S.access && (S.access.plan === 'owner' || S.access.unlimited));
 const limits = () => (isPro() ? Object.assign({}, CONFIG.free, CONFIG.pro, { music: true, srt: true, projects: 999 }) : CONFIG.free);
 const remaining = () => isPro() ? Infinity : Math.max(0, CONFIG.free.perMonth - S.usage.used);
 function bumpUsage() { S.usage.used++; saveUsage(); renderQuota(); }
@@ -2155,7 +2155,7 @@ async function previewVoice(id, btn) {
     playBlob(rec.blob);
   } catch (e) {
     if (btn) btn.classList.remove('busy');
-    toast('مقدرتش أطلع العيّنة: ' + (e.message || ''), 'bad');
+    toast(explainError(e), 'bad');
   }
 }
 async function fetchArabicVoices() {
@@ -2233,7 +2233,7 @@ function openSettings() {
   const kClear = $('#keyClear');
   if (kClear) kClear.onclick = () => { S.key = ''; LS.set('key', ''); $('#keyIn').value = ''; toast('اتمسح'); };
   if ($('#modelChips')) chipsInto($('#modelChips'), [{ id: '', label: 'تلقائي' }, { id: 'gemini-3.8-flash-tts', label: '3.8 Flash' }, { id: 'gemini-3.1-flash-tts-preview', label: '3.1 Flash' }, { id: CONFIG.legacyModel, label: '2.5 Flash' }], S.model, (id) => { S.model = id; LS.set('model', id); openSettings(); });
-  $('#planState').innerHTML = isPro() ? 'خطة شهرية مفتوحة' + (S.planExpires ? ' لحد ' + new Date(S.planExpires).toLocaleDateString('ar-EG') : '') : 'مجانية — استخدمتي ' + S.usage.used + ' من ' + CONFIG.free.perMonth + ' الشهر ده';
+  $('#planState').innerHTML = (S.access && S.access.plan === 'owner') ? 'مالك — مفتوح على الجهاز ده' : (isPro() ? 'خطة مفتوحة' + (S.planExpires ? ' لحد ' + new Date(S.planExpires).toLocaleDateString('ar-EG') : '') : 'تجربة — ' + (S.access ? S.access.remaining : S.usage.used) + ' توليدة متبقية');
   $('#adminOpen').onclick = openAdminGuarded;
   $('#resetAll').onclick = async () => {
     if (!confirm('هتمسح بيانات التطبيق من الجهاز (المكتبة والإعدادات). متأكدة؟')) return;
