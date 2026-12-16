@@ -128,7 +128,7 @@ textarea{resize:vertical}
 .modes .pill.on span{filter:saturate(0) brightness(.25)}
 
 /* ---------- grid ---------- */
-.studio-grid{display:grid;grid-template-columns:1fr;gap:16px}
+.studio-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 @media(min-width:940px){
   .studio-grid{grid-template-columns:minmax(0,1.35fr) minmax(320px,.75fr);align-items:start}
   .side{position:sticky;top:86px}
@@ -175,6 +175,9 @@ textarea{resize:vertical}
 
 /* ---------- chips ---------- */
 .chips{display:flex;flex-wrap:wrap;gap:8px}
+.admin-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;padding-bottom:2px}
+.admin-tabs::-webkit-scrollbar{display:none}
+.admin-tabs .chip{flex:0 0 auto}
 .chip{
   padding:8px 14px;border-radius:999px;font-size:13.5px;font-weight:600;color:#c3cbec;
   background:rgba(255,255,255,.05);border:1px solid var(--line);transition:.18s;
@@ -501,6 +504,34 @@ textarea{resize:vertical}
 /* ---------- setup screen: no nav at all ---------- */
 body.setup-mode .tabbar{display:none}
 body.setup-mode{padding-bottom:32px}
+
+/* ---------- responsive: tablet + phone ---------- */
+.scenes{display:flex;flex-wrap:wrap;gap:10px;padding:2px 2px 8px}
+.scene{flex:1 1 118px;width:auto;min-width:0;max-width:190px;text-align:start}
+.chips .chip{max-width:100%}
+.quota{flex:0 0 auto}
+@media(min-width:521px) and (max-width:939px){
+  .wrap{padding:0 16px}
+  .panel{padding:16px}
+}
+@media(max-width:520px){
+  .topbar-in{gap:8px;padding:10px 0}
+  .brand{gap:9px}
+  .brand .mark{width:38px;height:38px;border-radius:12px}
+  .brand h1{font-size:22px}
+  .brand p{display:none}
+  .top-actions{gap:6px}
+  .icon-btn{width:34px;height:34px;border-radius:11px;font-size:15px}
+  .quota{height:34px;padding:0 10px;font-size:11.5px;border-radius:11px}
+  .quota b{font-size:12.5px}
+  .modes{padding:5px;border-radius:17px;gap:4px;margin-bottom:12px}
+  .modes .pill{padding:8px 4px;font-size:11px;border-radius:12px}
+  .modes .pill span{font-size:15px}
+  .panel{padding:14px}
+  .wrap{padding:0 12px}
+  .scene{max-width:none}
+  .vgrid{grid-template-columns:1fr 1fr}
+}
 </style>
 </head>
 <body>
@@ -1281,6 +1312,7 @@ async function engineCall({ turns, speakers }) {
     if (!r.ok) {
       const e = new ApiError(r.status, r.raw, (r.data && (r.data.message || r.data.error)) || 'السيرفر رفض الطلب');
       if (r.data && r.data.access) e.access = r.data.access;
+      if (r.data && r.data.error) e.code = r.data.error;
       throw e;
     }
     if (r.data.access) { S.access = r.data.access; if (typeof renderQuota === 'function') renderQuota(); }
@@ -2059,7 +2091,7 @@ function renderVoiceSheet() {
     '<div class="vgrid">' + (cards || '<div class="empty-lib" style="grid-column:1/-1">مفيش صوت بالاسم ده</div>') + '</div>' +
     '<div class="divider"></div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-    '<button class="btn sm" id="fetchArVoices">هاتي أصوات عربية إضافية</button>' +
+    (serverMode() ? '' : '<button class="btn sm" id="fetchArVoices">هاتي أصوات عربية إضافية</button>') +
     '<span style="font-size:11px;color:var(--muted2);align-self:center">' + allVoices().length + ' صوت متاح</span></div>' +
     '<div class="note"><span class="i">ⓘ</span><span>دوسي ▶ عشان تسمعي عيّنة قصيرة من الصوت (بتتولد مرة واحدة وبتتخزن).</span></div>'
   );
@@ -2104,7 +2136,7 @@ const PREVIEW_TEXT = {
   fr: 'Bonjour, voici ma voix. Écoutez et dites-moi ce que vous en pensez.'
 };
 async function previewVoice(id, btn) {
-  if (!S.key) { toast('محتاجة المفتاح الأول عشان تسمعي العينة'); openSettings(); return; }
+  if (!serverMode() && !S.key) { toast('خدمة الصوت لسه مش متشغّلة'); return; }
   const lang = langOf(S.lang === 'auto' ? 'ar-EG' : S.lang);
   const cacheId = 'prev-' + id + '-' + lang.id;
   try {
@@ -2173,16 +2205,16 @@ function openSettings() {
     '<div class="grab"></div>' +
     '<div class="sheet-head"><h2>الإعدادات</h2><button class="x" data-close="1">✕</button></div>' +
     (serverMode()
-      ? '<div class="field"><div class="label"><span>المحرك</span><span class="sub">متظبط على السيرفر</span></div><div class="panel" style="padding:12px;border-radius:14px;background:rgba(6,9,22,.5);font-size:13px;color:var(--muted)">الصوت بيتولد من مفتاح محفوظ على السيرفر — مش محتاجة مفتاح على جهازك.</div></div>'
+      ? '<div class="field"><div class="label"><span>المحرك</span><span class="sub">شغال من السيرفر</span></div></div>'
       : '<div class="field"><div class="label"><span>مفتاح Google</span><span class="sub">' + (S.key ? 'محفوظ على جهازك' : 'لسه مش متسجل') + '</span></div>' +
     '<input class="inp" id="keyIn" dir="ltr" style="text-align:left" placeholder="AIza…" value="' + esc(S.key) + '">' +
     '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm primary" id="keySave">حفظ</button><button class="btn sm" id="keyClear">مسح</button></div></div>') +
-    '<div class="field"><div class="label"><span>المحرك</span></div><div class="chips" id="modelChips"></div></div>' +
+    (serverMode() ? '' : '<div class="field"><div class="label"><span>المحرك</span></div><div class="chips" id="modelChips"></div></div>') +
     '<div class="divider"></div>' +
     '<div class="field"><div class="label"><span>الخطة</span></div><div id="planState" style="font-size:13px;color:var(--muted)"></div></div>' +
     '<button class="btn block" id="adminOpen" style="margin-top:6px">لوحة التحكم</button>' +
     '<div class="divider"></div>' +
-    '<div class="note"><span class="i">🔒</span><span>مفتاحك بيتخزن في متصفح جهازك بس، وبيتبعت لجوجل عشان توليد الصوت. مفيش سيرفر بيعدي عليه.<br>لو المفتاح من الخطة المجانية بتاعة جوجل، جوجل بتستخدم الصوت لتحسين خدماتها. المفتاح المدفوع مش مستخدم في كده.</span></div>' +
+    (serverMode() ? '' : '<div class="note"><span class="i">🔒</span><span>مفتاحك بيتخزن في متصفح جهازك بس، وبيتبعت لجوجل عشان توليد الصوت. مفيش سيرفر بيعدي عليه.</span></div>') +
     '<div class="note"><span class="i">ⓘ</span><span>الإصدار ' + esc(CONFIG.version) + ' · المحرك الحالي: ' + esc(S.modelUsed || 'تلقائي') + '</span></div>' +
     '<button class="btn ghost block" id="resetAll" style="margin-top:14px">مسح بيانات التطبيق</button>'
   );
@@ -2200,11 +2232,11 @@ function openSettings() {
   };
   const kClear = $('#keyClear');
   if (kClear) kClear.onclick = () => { S.key = ''; LS.set('key', ''); $('#keyIn').value = ''; toast('اتمسح'); };
-  chipsInto($('#modelChips'), [{ id: '', label: 'تلقائي' }, { id: 'gemini-3.8-flash-tts', label: '3.8 Flash' }, { id: 'gemini-3.1-flash-tts-preview', label: '3.1 Flash' }, { id: CONFIG.legacyModel, label: '2.5 Flash' }], S.model, (id) => { S.model = id; LS.set('model', id); openSettings(); });
+  if ($('#modelChips')) chipsInto($('#modelChips'), [{ id: '', label: 'تلقائي' }, { id: 'gemini-3.8-flash-tts', label: '3.8 Flash' }, { id: 'gemini-3.1-flash-tts-preview', label: '3.1 Flash' }, { id: CONFIG.legacyModel, label: '2.5 Flash' }], S.model, (id) => { S.model = id; LS.set('model', id); openSettings(); });
   $('#planState').innerHTML = isPro() ? 'خطة شهرية مفتوحة' + (S.planExpires ? ' لحد ' + new Date(S.planExpires).toLocaleDateString('ar-EG') : '') : 'مجانية — استخدمتي ' + S.usage.used + ' من ' + CONFIG.free.perMonth + ' الشهر ده';
   $('#adminOpen').onclick = openAdminGuarded;
   $('#resetAll').onclick = async () => {
-    if (!confirm('هتمسح المفتاح والمكتبة والإعدادات من الجهاز. متأكدة؟')) return;
+    if (!confirm('هتمسح بيانات التطبيق من الجهاز (المكتبة والإعدادات). متأكدة؟')) return;
     Object.keys(localStorage).filter((k) => k.startsWith('nabra.')).forEach((k) => localStorage.removeItem(k));
     const db = await idb();
     ['clips', 'projects', 'previews'].forEach((s) => { try { db.transaction(s, 'readwrite').objectStore(s).clear(); } catch (e) {} });
@@ -2340,10 +2372,15 @@ function renderPlayer() {
     return;
   }
   if (p.state === 'error') {
-    card.innerHTML = '<div class="panel-head"><h2>حصلت مشكلة</h2></div><div class="errbox">' + esc(p.message) +
-      (p.detail ? '<details><summary>تفاصيل تقنية</summary><pre>' + esc(String(p.detail).slice(0, 1200)) + '</pre></details>' : '') + '</div>' +
-      '<button class="btn block" style="margin-top:10px" id="retryBtn">جرّبي تاني</button>';
+    const noKey = p.code === 'no_engine_key';
+    const ownerNow = S.access && S.access.plan === 'owner';
+    card.innerHTML = '<div class="panel-head"><h2>' + (noKey ? 'محتاجة تفعيل' : 'حصلت مشكلة') + '</h2></div><div class="errbox">' + esc(p.message) +
+      (p.detail && !noKey ? '<details><summary>تفاصيل تقنية</summary><pre>' + esc(String(p.detail).slice(0, 1200)) + '</pre></details>' : '') + '</div>' +
+      (noKey
+        ? (ownerNow ? '<button class="btn block primary" style="margin-top:10px" id="fixEngineBtn">افتحي لوحة التحكم</button>' : '')
+        : '<button class="btn block" style="margin-top:10px" id="retryBtn">جرّبي تاني</button>');
     const r = $('#retryBtn'); if (r) r.onclick = () => generate();
+    const fx = $('#fixEngineBtn'); if (fx) fx.onclick = () => openAdminGuarded('engine');
     return;
   }
   const m = p.meta || {};
@@ -2508,7 +2545,7 @@ async function generate() {
     toast('جاهز ✓ اسمعيه', 'good');
     buzz([10, 40, 10]);
   } catch (e) {
-    S.player = { state: 'error', message: explainError(e), detail: e.body || e.message };
+    S.player = { state: 'error', message: explainError(e), code: e.code || '', detail: e.body || e.message };
     renderPlayer();
     toast('التوليد وقف', 'bad');
   } finally {
@@ -2518,11 +2555,29 @@ async function generate() {
 }
 function explainError(e) {
   const s = e.status;
+  const code = e.code || '';
+  const owner = S.access && S.access.plan === 'owner';
+  if (serverMode()) {
+    if (code === 'no_engine_key') {
+      return owner
+        ? 'خدمة الصوت لسه مش متشغّلة. المفتاح مش متسجل على السيرفر — من لوحة التحكم ← المحرك.'
+        : 'خدمة الصوت لسه مش متشغّلة. مش جاهزة للاستخدام دلوقتي.';
+    }
+    if (code === 'no_access' || s === 402) {
+      const why = (e.access && e.access.reason) || '';
+      if (why === 'trial_time') return 'خلصت مدة التجربة. تقدري تفتحي «الخطة» وتشوفي المتاح.';
+      if (why === 'trial_used') return 'خلصت توليدات التجربة. تقدري تفتحي «الخطة» وتشوفي المتاح.';
+      return 'التوليد مش متاح على الجهاز ده. «الخطة» فيها المتاح دلوقتي.';
+    }
+    if (s === 429) return 'الخدمة مشغولة دلوقتي. جرّبي بعد شوية.';
+    if (/fetch|network|Failed/i.test(String(e.message))) return 'مفيش اتصال بالنت. اتأكدي من الشبكة.';
+    return 'حصلت مشكلة في خدمة الصوت. جرّبي بعد شوية.';
+  }
   if (s === 400) return 'الطلب مرفوض من المحرك. غالبًا المفتاح مش متفعّل على الموديل ده، أو النص فيه حاجة غريبة.';
   if (s === 401 || s === 403) return 'المفتاح مش مقبول أو مش عنده صلاحية على Gemini API. راجعيه من الإعدادات.';
   if (s === 404) return 'الموديل مش متاح على حسابك. جرّبي تغيّري المحرك من الإعدادات.';
-  if (s === 429) return 'وصلتي لحد الاستخدام المسموح دلوقتي. استني شوية أو استخدمي مفتاح مدفوع.';
-  if (s >= 500) return 'المحرك نفسه واقع دلوقتي. جرّبي بعد دقيقة.';
+  if (s === 429) return 'وصلتي لحد الاستخدام المسموح دلوقتي. استني شوية.';
+  if (s >= 500) return 'حصلت مشكلة في المحرك. جرّبي بعد شوية.';
   if (/fetch|network|Failed/i.test(String(e.message))) return 'مفيش اتصال بالنت، أو المتصفح منع الطلب.';
   return e.message || 'حصل خطأ غير متوقع';
 }
@@ -2801,8 +2856,8 @@ async function poemAssist() {
 
 /* ---------- لوحة التحكم ---------- */
 let adminTab = 'overview';
-function openAdmin() {
-  adminTab = 'overview';
+function openAdmin(tab) {
+  adminTab = tab || 'overview';
   renderAdmin();
 }
 function renderAdmin() {
@@ -2811,7 +2866,7 @@ function renderAdmin() {
     .concat([['usage', 'الاستخدام']]);
   const body = adminBody();
   openSheet('<div class="grab"></div><div class="sheet-head"><h2>لوحة التحكم</h2><button class="x" data-close="1">✕</button></div>' +
-    '<div class="chips" style="margin-bottom:14px">' + tabs.map(([id, l]) => '<button class="chip' + (adminTab === id ? ' on' : '') + '" data-atab="' + id + '">' + l + '</button>').join('') + '</div>' +
+    '<div class="chips admin-tabs" style="margin-bottom:14px">' + tabs.map(([id, l]) => '<button class="chip' + (adminTab === id ? ' on' : '') + '" data-atab="' + id + '">' + l + '</button>').join('') + '</div>' +
     '<div id="adminBody">' + body + '</div>');
   $$('[data-atab]').forEach((b) => { b.onclick = () => { adminTab = b.dataset.atab; renderAdmin(); }; });
   adminBind();
@@ -2819,7 +2874,7 @@ function renderAdmin() {
 function adminBody() {
   if (adminTab === 'overview') {
     return '<div class="plan"><h3>الحالة</h3><ul>' +
-      '<li><span class="tick">•</span> الخطة: ' + (isPro() ? 'شهرية' : 'مجانية') + '</li>' +
+      '<li><span class="tick">•</span> الخطة: ' + (S.access && S.access.plan === 'owner' ? 'مالك — مفتوح على الجهاز ده' : (isPro() ? 'شهرية' : 'مجانية')) + '</li>' +
       '<li><span class="tick">•</span> الاستخدام الشهر ده: ' + S.usage.used + ' توليدة · ' + S.usage.previews + ' معاينة</li>' +
       '<li><span class="tick">•</span> المفتاح: ' + (S.key ? 'متسجل' : 'مش متسجل') + '</li>' +
       '<li><span class="tick">•</span> المحرك: ' + esc(S.modelUsed || 'تلقائي') + '</li>' +
@@ -3005,12 +3060,12 @@ async function adminSession() {
   if (r.data.owner) { await refreshSession(); toast('الجهاز ده بقى جهاز المالك ✓', 'good'); }
   return adminTok;
 }
-async function openAdminGuarded() {
-  if (serverMode()) { if (await adminSession()) openAdmin(); return; }
+async function openAdminGuarded(tab) {
+  if (serverMode()) { if (await adminSession()) openAdmin(tab); return; }
   const code = await askCode('كود الأدمن', 'الكود بتاعك انتي بس');
   if (!code) return;
   if (code.toUpperCase() !== String(CONFIG.adminCode).toUpperCase()) { toast('الكود غلط', 'bad'); return; }
-  openAdmin();
+  openAdmin(tab);
 }
 async function loadOwners() {
   const el = $('#ownerList');
