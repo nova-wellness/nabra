@@ -1916,8 +1916,8 @@ function moveGlider() {
   const g = $('#modeGlider');
   if (!on || !g) return;
   g.style.width = on.offsetWidth + 'px';
-  g.style.transform = 'translateX(' + (on.offsetLeft - 6) * -1 + 'px)';
-  g.style.left = (on.offsetLeft) + 'px';
+  g.style.transform = 'none';
+  g.style.left = on.offsetLeft + 'px';
 }
 
 /* ---------- counts ---------- */
