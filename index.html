@@ -522,6 +522,7 @@ body.setup-mode{padding-bottom:32px}
         </div>
       </div>
       <div class="top-actions">
+        <button class="quota" id="installBtn" style="display:none" aria-label="ثبّتي التطبيق">⤓ ثبّتي</button>
         <button class="quota" id="quotaChip" aria-label="حالة الخطة"><span id="quotaText">…</span></button>
         <button class="icon-btn" id="helpBtn" aria-label="مساعدة">؟</button>
         <button class="icon-btn" id="settingsBtn" aria-label="الإعدادات">⚙</button>
@@ -2708,6 +2709,16 @@ function reasonText(reason) {
   if (reason === 'premium_expired') return 'انتهت مدة الاشتراك. جدّديه بكود جديد.';
   return 'محتاجة كود للاستمرار.';
 }
+async function fetchServerConfig() {
+  if (!serverMode()) return null;
+  try {
+    const res = await fetch(SERVER() + '/config', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const j = await res.json();
+    CONFIG = deepMerge(CONFIG, j);
+    return j;
+  } catch (e) { return null; }
+}
 async function refreshSession() {
   try {
     const r = await serverCall('/session', {});
@@ -2832,6 +2843,8 @@ function adminBody() {
       f('cfProChars', 'حد الحروف للشهري', CONFIG.pro.maxChars, 'number') +
       f('cfPay', 'طرق الدفع', CONFIG.pay.methods) +
       f('cfPayNote', 'ملاحظة الدفع', CONFIG.pay.note) +
+      f('cfTrialHours', 'مدة التجربة (ساعات)', (CONFIG.trial && CONFIG.trial.hours) || 48, 'number') +
+      f('cfTrialGens', 'توليدات التجربة', (CONFIG.trial && CONFIG.trial.gens) || 3, 'number') +
       f('cfAdmin', 'كود الأدمن', CONFIG.adminCode) +
       '<button class="btn primary block" id="cfSave">حفظ التعديلات</button>' +
       '<button class="btn ghost block" id="cfExport" style="margin-top:8px">تصدير الإعدادات (JSON)</button>';
@@ -2875,6 +2888,7 @@ function adminBind() {
       const id = c.dataset.vt;
       CONFIG.hiddenVoices = c.checked ? CONFIG.hiddenVoices.filter((x) => x !== id) : Array.from(new Set(CONFIG.hiddenVoices.concat(id)));
       saveConfig();
+      pushConfig({ hiddenVoices: CONFIG.hiddenVoices }).then((ok) => toast(ok ? 'اتحدث لكل الناس' : 'على الجهاز بس', ok ? 'good' : 'bad'));
     };
   });
   $$('[data-st]').forEach((c) => {
@@ -2882,6 +2896,7 @@ function adminBind() {
       const id = c.dataset.st;
       CONFIG.hiddenScenes = c.checked ? CONFIG.hiddenScenes.filter((x) => x !== id) : Array.from(new Set(CONFIG.hiddenScenes.concat(id)));
       saveConfig();
+      pushConfig({ hiddenScenes: CONFIG.hiddenScenes }).then((ok) => toast(ok ? 'اتحدث لكل الناس' : 'على الجهاز بس', ok ? 'good' : 'bad'));
     };
   });
   const save = $('#cfSave');
@@ -2895,8 +2910,12 @@ function adminBind() {
     CONFIG.pay.methods = $('#cfPay').value;
     CONFIG.pay.note = $('#cfPayNote').value;
     CONFIG.adminCode = $('#cfAdmin').value || CONFIG.adminCode;
+    CONFIG.trial = { hours: +($('#cfTrialHours') || {}).value || 48, gens: +($('#cfTrialGens') || {}).value || 3 };
     saveConfig();
-    toast('اتحفظت التعديلات ✓', 'good');
+    pushConfig({
+      copy: CONFIG.copy, prices: CONFIG.prices, pay: CONFIG.pay,
+      trial: CONFIG.trial, free: CONFIG.free, pro: CONFIG.pro
+    }).then((ok) => toast(ok ? 'اتحفظت ✓ وظهرت لكل الناس' : 'اتحفظت على الجهاز (السيرفر مش متاح)', ok ? 'good' : 'bad'));
     renderPlans(); renderQuota(); updateCounts();
   };
   const exp = $('#cfExport');
@@ -2976,6 +2995,14 @@ async function loadServerStats() {
   } catch (e) {}
 }
 
+async function pushConfig(patch) {
+  if (!serverMode()) return true;
+  const tok = await adminSession();
+  if (!tok) return false;
+  const r = await serverCall('/admin/config', { token: tok, patch });
+  if (r.ok && r.data.config) CONFIG = deepMerge(CONFIG, r.data.config);
+  return r.ok;
+}
 function saveConfig() {
   LS.set('cfg', {
     copy: CONFIG.copy, prices: CONFIG.prices, pay: CONFIG.pay, free: CONFIG.free, pro: CONFIG.pro,
@@ -3052,6 +3079,10 @@ function renderAll() {
 function bindEvents() {
   $$('#modes .pill').forEach((p) => { p.onclick = () => { buzz(8); setMode(p.dataset.mode); }; });
   $$('#tabbar button').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+  const ib = $('#installBtn');
+  if (ib) ib.onclick = doInstall;
+  setTimeout(updateInstallBtn, 1200);
+  window.addEventListener('load', updateInstallBtn);
   $('#helpBtn').onclick = openHelp;
   $('#settingsBtn').onclick = openSettings;
   $('#scrim').onclick = closeSheet;
@@ -3174,6 +3205,40 @@ function checkHashProject() {
   } catch (e) { toast('لينك المشروع مش سليم', 'bad'); }
 }
 
+/* ---------- install (PWA) ---------- */
+let deferredPrompt = null;
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function isInstalled() {
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+}
+function updateInstallBtn() {
+  const b = $('#installBtn');
+  if (!b) return;
+  b.style.display = (!isInstalled() && (deferredPrompt || isIOS)) ? '' : 'none';
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  updateInstallBtn();
+});
+window.addEventListener('appinstalled', () => { deferredPrompt = null; updateInstallBtn(); toast('اتثبتت على الشاشة ✓', 'good'); });
+async function doInstall() {
+  if (isInstalled()) { updateInstallBtn(); return; }
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    try { const r = await deferredPrompt.userChoice; if (r && r.outcome === 'accepted') deferredPrompt = null; } catch (e) {}
+    updateInstallBtn();
+    return;
+  }
+  openSheet(
+    '<div class="grab"></div><div class="sheet-head"><h2>ثبّتي نبرة على الشاشة</h2><button class="x" data-close="1">✕</button></div>' +
+    '<div class="step" style="margin-bottom:9px"><div class="n">1</div><div><b>دوسي على زرار المشاركة</b><small>المربع اللي فيه سهم طالع، تحت في سفاري.</small></div></div>' +
+    '<div class="step" style="margin-bottom:9px"><div class="n">2</div><div><b>اختاري «إضافة إلى الشاشة الرئيسية»</b><small>Add to Home Screen — بتنزل تحت خالص في القائمة.</small></div></div>' +
+    '<div class="step"><div class="n">3</div><div><b>افتحيها من الأيقونة</b><small>هتفتح زي التطبيقات، من غير شريط العنوان.</small></div></div>' +
+    '<div class="note"><span class="i">ⓘ</span><span>على أندرويد بكروم، الزرار بيطلع رسالة التثبيت الحقيقية على طول.</span></div>'
+  );
+}
+
 /* ---------- boot ---------- */
 async function boot() {
   await loadConfig();
@@ -3191,6 +3256,7 @@ async function boot() {
   S.planExpires = LS.get('planExpires', 0);
   if (S.dialogue.a.lang === undefined) S.dialogue.a.lang = 'ar-EG';
   if (S.dialogue.b.lang === undefined) S.dialogue.b.lang = 'ar-EG';
+  if (serverMode()) await fetchServerConfig();
   renderAll();
   if (serverMode()) {
     document.body.classList.remove('setup-mode');
@@ -3204,12 +3270,24 @@ async function boot() {
     setTab(S.tab || 'studio');
   }
   checkHashProject();
+  updateInstallBtn();
 }
 window.addEventListener('DOMContentLoaded', async () => {
   stars();
   bindEvents();
   await boot();
-  if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
+  if ('serviceWorker' in navigator) {
+    try {
+      const hadController = !!navigator.serviceWorker.controller;
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !reloaded) { reloaded = true; location.reload(); }
+      });
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+        .then((reg) => { reg.update(); setInterval(() => reg.update(), 3600e3); })
+        .catch(() => {});
+    } catch (e) {}
+  }
 });
 </script>
 </body>

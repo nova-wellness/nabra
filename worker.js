@@ -30,6 +30,22 @@
 
 const TRIAL_HOURS = 48;
 const TRIAL_GENS = 3;
+const PUBLIC_DEFAULT = {
+  copy: {
+    hero: 'صوتك بيبدأ من هنا',
+    plans: 'اختاري الخطة اللي تناسبك، والاشتراك بكود بيشتغل على أي جهاز.',
+    freeBlurb: 'جرّبي كل حاجة: 48 ساعة و3 توليدات، من غير كارت.'
+  },
+  prices: { monthly: 149, currency: 'ج.م' },
+  pay: { methods: 'فودافون كاش · إنستاباي', note: 'بعد الدفع بيوصلك كود تفعيل على واتساب.' },
+  whatsapp: '201060713242',
+  trial: { hours: TRIAL_HOURS, gens: TRIAL_GENS },
+  free: { perMonth: 12, maxChars: 600, previews: 20, library: 5, music: false, srt: false, projects: 2 },
+  pro: { maxChars: 5000 },
+  hiddenVoices: [],
+  hiddenScenes: [],
+  updatedAt: 0
+};
 const LEVELS = {
   basic: { grants: 3, days: 0, label: 'أولي' },
   second: { grants: 6, days: 0, label: 'ثانوي' },
@@ -49,6 +65,23 @@ export default {
     try {
       const path = url.pathname.replace(/\/+$/, '') || '/';
 
+      if (path === '/config' && request.method === 'GET') {
+        const cfg = await publicConfig(env);
+        return new Response(JSON.stringify(cfg), {
+          status: 200,
+          headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, corsHeaders(origin, allowed))
+        });
+      }
+      if (path === '/admin/config' && request.method === 'POST') {
+        const body = await readJson(request);
+        if (!(await checkToken(env, body.token))) return json({ ok: false, error: 'bad_token' }, 401, origin, allowed);
+        const cur = await publicConfig(env);
+        const patch = body.patch && typeof body.patch === 'object' ? body.patch : {};
+        const next = deepMerge(cur, patch);
+        next.updatedAt = Date.now();
+        await env.USAGE.put('config:public', JSON.stringify(next));
+        return json({ ok: true, config: next }, 200, origin, allowed);
+      }
       if (path === '/health' && request.method === 'GET') {
         return json({ ok: true, hasKey: !!(await getKey(env)), trialHours: TRIAL_HOURS, trialGens: TRIAL_GENS }, 200, origin, allowed);
       }
@@ -136,11 +169,13 @@ async function resolveAccess(env, request, deviceId) {
       rec = await env.USAGE.get('dev:' + prior.deviceId, 'json');
     }
     if (!rec) {
+      const cfg = await publicConfig(env);
       rec = {
         deviceId: id || ('anon-' + fp.slice(0, 12)),
         plan: 'trial',
         used: 0,
-        trialEndsAt: now + TRIAL_HOURS * 3600e3,
+        trialEndsAt: now + ((cfg.trial && cfg.trial.hours) || TRIAL_HOURS) * 3600e3,
+        trialGens: (cfg.trial && cfg.trial.gens) || TRIAL_GENS,
         expiresAt: 0,
         code: '',
         createdAt: now,
@@ -167,7 +202,7 @@ function shape(rec, now, fresh) {
     if (expired) reason = 'premium_expired';
   } else if (rec.plan === 'trial') {
     const timeLeft = rec.trialEndsAt - now;
-    remaining = Math.max(0, TRIAL_GENS - rec.used);
+    remaining = Math.max(0, (rec.trialGens || TRIAL_GENS) - rec.used);
     if (timeLeft <= 0) { expired = true; remaining = 0; reason = 'trial_time'; }
     else if (remaining <= 0) { expired = true; reason = 'trial_used'; }
   } else {
@@ -329,6 +364,18 @@ async function checkToken(env, token) {
 }
 
 /* ------------------------------ helpers ------------------------------ */
+
+async function publicConfig(env) {
+  const stored = await env.USAGE.get('config:public', 'json');
+  return deepMerge(JSON.parse(JSON.stringify(PUBLIC_DEFAULT)), stored || {});
+}
+function deepMerge(a, b) {
+  Object.keys(b || {}).forEach((k) => {
+    if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) a[k] = deepMerge(a[k] || {}, b[k]);
+    else a[k] = b[k];
+  });
+  return a;
+}
 
 async function getKey(env) {
   const stored = await env.USAGE.get('secret:gemini');
