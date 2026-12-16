@@ -1951,6 +1951,7 @@ function renderQuota() {
     q.style.display = '';
     const a = S.access;
     if (!a) { q.classList.remove('pro'); t.innerHTML = '…'; return; }
+    if (a.plan === 'owner') { q.classList.add('pro'); t.innerHTML = 'مالك · <b>مفتوح</b>'; return; }
     if (a.unlimited) { q.classList.add('pro'); t.innerHTML = 'بريميوم · <b>مفتوح</b>'; return; }
     q.classList.remove('pro');
     if (a.plan === 'trial') {
@@ -2855,6 +2856,9 @@ function adminBody() {
       '<input class="inp" id="engKey" dir="ltr" style="text-align:left" placeholder="AIza…" autocomplete="off"></div>' +
       '<button class="btn primary block" id="engSave">حفظ المفتاح على السيرفر</button>' +
       '<div id="engOut" style="margin-top:10px"></div>' +
+      '<div class="divider"></div><div class="label"><span>أجهزة المالك</span><span class="sub">الأجهزة اللي دخلت بكودك</span></div>' +
+      '<div id="ownerList" style="font-size:12.5px;color:var(--muted)">بيقرا…</div>' +
+      '<button class="btn ghost block" id="ownerClear" style="margin-top:8px">إلغاء كل أجهزة المالك</button>' +
       '<div class="divider"></div><div id="srvStats" style="font-size:12.5px;color:var(--muted)">بيقرا الإحصائيات…</div>';
   }
   if (adminTab === 'scodes') {
@@ -2951,7 +2955,16 @@ function adminBind() {
       '<button class="btn sm block" id="sCopy" style="margin-top:10px">انسخي الكل</button></div>';
     $('#sCopy').onclick = () => { copyText(r.data.codes.join('\n')); toast('اتنسخوا', 'good'); };
   };
-  if (adminTab === 'engine' && serverMode()) loadServerStats();
+  if (adminTab === 'engine' && serverMode()) { loadServerStats(); loadOwners(); }
+  const oc = $('#ownerClear');
+  if (oc) oc.onclick = async () => {
+    const tok = await adminSession();
+    if (!tok) return;
+    if (!confirm('هيتشال وضع المالك من كل الأجهزة. متأكدة؟')) return;
+    const r = await serverCall('/admin/owners', { token: tok, action: 'clear' });
+    toast(r.ok ? 'اتشال من ' + r.data.cleared + ' جهاز' : 'مش قادرة', r.ok ? 'good' : 'bad');
+    loadOwners();
+  };
   const make = $('#cdMake');
   if (make) make.onclick = () => {
     const days = +$('#cdDays').value, count = clamp(+$('#cdCount').value || 1, 1, 20);
@@ -2989,6 +3002,7 @@ async function adminSession() {
   const r = await serverCall('/admin/login', { code });
   if (!r.ok) { toast('كود الأدمن غلط', 'bad'); return null; }
   adminTok = r.data.token;
+  if (r.data.owner) { await refreshSession(); toast('الجهاز ده بقى جهاز المالك ✓', 'good'); }
   return adminTok;
 }
 async function openAdminGuarded() {
@@ -2998,6 +3012,18 @@ async function openAdminGuarded() {
   if (code.toUpperCase() !== String(CONFIG.adminCode).toUpperCase()) { toast('الكود غلط', 'bad'); return; }
   openAdmin();
 }
+async function loadOwners() {
+  const el = $('#ownerList');
+  const tok = adminTok || await adminSession();
+  if (!tok || !el) return;
+  const r = await serverCall('/admin/owners', { token: tok, action: 'list' });
+  if (!r.ok) { el.textContent = 'مش قادرة أقرا'; return; }
+  const list = r.data.owners || [];
+  el.innerHTML = list.length
+    ? list.map((o) => '<div style="display:flex;gap:8px;padding:6px 8px;border-radius:9px;background:rgba(255,255,255,.05);margin-bottom:5px"><b>مالك</b><span style="margin-inline-start:auto;color:var(--muted2)">' + new Date(o.since || o.lastSeen).toLocaleDateString('ar-EG') + '</span></div>').join('')
+    : 'مفيش أجهزة مالك غير الجهاز ده.';
+}
+
 async function loadServerStats() {
   const tok = adminTok || await adminSession();
   if (!tok) return;
@@ -3228,13 +3254,14 @@ function checkHashProject() {
 /* ---------- install (PWA) ---------- */
 let deferredPrompt = null;
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const inAppBrowser = /Telegram|FBAN|FBAV|Instagram|Line\/|WhatsApp|Twitter|musical_ly|Snapchat|MicroMessenger/i.test(navigator.userAgent);
 function isInstalled() {
   return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 }
 function updateInstallBtn() {
   const b = $('#installBtn');
   if (!b) return;
-  b.style.display = (!isInstalled() && (deferredPrompt || isIOS)) ? '' : 'none';
+  b.style.display = (!isInstalled() && (deferredPrompt || isIOS || inAppBrowser)) ? '' : 'none';
 }
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -3244,6 +3271,17 @@ window.addEventListener('beforeinstallprompt', (e) => {
 window.addEventListener('appinstalled', () => { deferredPrompt = null; updateInstallBtn(); toast('اتثبتت على الشاشة ✓', 'good'); });
 async function doInstall() {
   if (isInstalled()) { updateInstallBtn(); return; }
+  if (inAppBrowser) {
+    openSheet(
+      '<div class="grab"></div><div class="sheet-head"><h2>افتحيها في كروم الأول</h2><button class="x" data-close="1">✕</button></div>' +
+      '<div class="warnbox" style="margin-bottom:12px">أنتي جوه متصفح تيليجرام (أو تطبيق تاني). التثبيت مش بيشتغل من جوه المتصفحات دي — لازم تفتحي اللينك في كروم أو سفاري.</div>' +
+      '<div class="step" style="margin-bottom:9px"><div class="n">1</div><div><b>أندرويد (تيليجرام)</b><small>دوسي على النقط التلاتة فوق يمين ← «Open in Chrome» (أو «فتح في كروم»).</small></div></div>' +
+      '<div class="step" style="margin-bottom:9px"><div class="n">2</div><div><b>آيفون</b><small>دوسي على زرار المشاركة ← «Open in Safari» (أو «فتح في سفاري»).</small></div></div>' +
+      '<div class="step"><div class="n">3</div><div><b>وبعدين ثبّتي</b><small>في كروم: زرار «ثبّتي» هيظهر ويطلع رسالة التثبيت. في سفاري: مشاركة ← «إضافة إلى الشاشة الرئيسية».</small></div></div>' +
+      '<div class="note"><span class="i">ⓘ</span><span>التطبيق شغال عادي جوه تيليجرام — بس التثبيت على الشاشة محتاج متصفح حقيقي.</span></div>'
+    );
+    return;
+  }
   if (deferredPrompt) {
     deferredPrompt.prompt();
     try { const r = await deferredPrompt.userChoice; if (r && r.outcome === 'accepted') deferredPrompt = null; } catch (e) {}
