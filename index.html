@@ -3374,6 +3374,7 @@ async function boot() {
   if (serverMode()) {
     document.body.classList.remove('setup-mode');
     $('#view-setup').classList.remove('on');
+    const su = $('#view-setup'); if (su) su.remove();
     setTab(S.tab && S.tab !== 'setup' ? S.tab : 'studio');
     await refreshSession();
     renderQuota(); updateCounts();
