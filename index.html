@@ -2201,7 +2201,7 @@ function openSettings() {
   if (kClear) kClear.onclick = () => { S.key = ''; LS.set('key', ''); $('#keyIn').value = ''; toast('اتمسح'); };
   chipsInto($('#modelChips'), [{ id: '', label: 'تلقائي' }, { id: 'gemini-3.8-flash-tts', label: '3.8 Flash' }, { id: 'gemini-3.1-flash-tts-preview', label: '3.1 Flash' }, { id: CONFIG.legacyModel, label: '2.5 Flash' }], S.model, (id) => { S.model = id; LS.set('model', id); openSettings(); });
   $('#planState').innerHTML = isPro() ? 'خطة شهرية مفتوحة' + (S.planExpires ? ' لحد ' + new Date(S.planExpires).toLocaleDateString('ar-EG') : '') : 'مجانية — استخدمتي ' + S.usage.used + ' من ' + CONFIG.free.perMonth + ' الشهر ده';
-  $('#adminOpen').onclick = openAdmin;
+  $('#adminOpen').onclick = openAdminGuarded;
   $('#resetAll').onclick = async () => {
     if (!confirm('هتمسح المفتاح والمكتبة والإعدادات من الجهاز. متأكدة؟')) return;
     Object.keys(localStorage).filter((k) => k.startsWith('nabra.')).forEach((k) => localStorage.removeItem(k));
