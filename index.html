@@ -485,6 +485,22 @@ textarea{resize:vertical}
 .poem-preview .pause{display:inline-block;font-size:10px;font-family:var(--ff);color:var(--gold);background:rgba(255,210,138,.12);border-radius:6px;padding:1px 6px;margin:0 4px;vertical-align:middle}
 .hidden{display:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ---------- desktop: no floating mobile bar ---------- */
+@media(min-width:940px){
+  body{padding-bottom:24px}
+  .tabbar{
+    position:static;display:flex;justify-content:center;gap:10px;
+    background:none;border:none;backdrop-filter:none;
+    padding:26px 0 10px;max-width:1140px;margin:0 auto;
+  }
+  .tabbar button{flex-direction:row;gap:8px;font-size:13.5px;padding:11px 20px;border-radius:15px}
+  #toast{bottom:32px}
+}
+
+/* ---------- setup screen: no nav at all ---------- */
+body.setup-mode .tabbar{display:none}
+body.setup-mode{padding-bottom:32px}
 </style>
 </head>
 <body>
@@ -1891,6 +1907,8 @@ function scenesInto(el, activeId, onPick) {
 /* ---------- quota ---------- */
 function renderQuota() {
   const q = $('#quotaChip'), t = $('#quotaText');
+  if (!S.key) { q.style.display = 'none'; return; }
+  q.style.display = '';
   if (isPro()) { q.classList.add('pro'); t.innerHTML = 'خطة شهرية · <b>مفتوحة</b>'; }
   else { q.classList.remove('pro'); t.innerHTML = 'متبقي <b>' + remaining() + '</b> من ' + CONFIG.free.perMonth; }
 }
@@ -1898,6 +1916,7 @@ function renderQuota() {
 /* ---------- tabs / modes ---------- */
 function setTab(tab) {
   S.tab = tab;
+  document.body.classList.remove('setup-mode');
   ['studio', 'library', 'plans'].forEach((k) => $('#view-' + k).classList.toggle('on', k === tab));
   $$('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   if (tab === 'library') renderLibrary();
@@ -2608,6 +2627,7 @@ function openPaywall(why) {
 function openSetup() {
   ['studio', 'library', 'plans'].forEach((k) => $('#view-' + k).classList.remove('on'));
   $('#view-setup').classList.add('on');
+  document.body.classList.add('setup-mode');
 }
 /* =========================================================
    جزء 4: دكتور السكريبت · لوحة التحكم · الأحداث · الإقلاع
