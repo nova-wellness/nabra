@@ -7,7 +7,7 @@
  *   KV namespace  USAGE   -> variable name USAGE
  *   Secret        GEMINI_KEY      (optional: can also be pasted in the admin panel)
  *   Secret        CODE_SECRET     (random string, signs admin sessions)
- *   Secret        ADMIN_CODE      (her master code; fallback if not set below)
+ *   KV            admin:hash      (SHA-256 of her own admin code; no default code exists)
  *
  * Routes
  *   GET  /health
@@ -40,7 +40,7 @@ const PUBLIC_DEFAULT = {
   pay: { methods: 'فودافون كاش · إنستاباي', note: 'بعد الدفع بيوصلك كود تفعيل على واتساب.' },
   whatsapp: '201060713242',
   trial: { hours: TRIAL_HOURS, gens: TRIAL_GENS },
-  free: { perMonth: 12, maxChars: 600, previews: 20, library: 5, music: false, srt: false, projects: 2 },
+  free: { maxChars: 600, previews: 20, library: 5, music: false, srt: false, projects: 2 },
   pro: { maxChars: 5000 },
   hiddenVoices: [],
   hiddenScenes: [],
@@ -103,9 +103,48 @@ export default {
       }
       if (path === '/admin/login' && request.method === 'POST') {
         const body = await readJson(request);
+        if (!(await adminHash(env))) return json({ ok: false, error: 'needs_setup' }, 409, origin, allowed);
         const token = await adminToken(env, body.code);
         if (!token) return json({ ok: false, error: 'bad_code' }, 401, origin, allowed);
-        return json({ ok: true, token }, 200, origin, allowed);
+        let owner = false;
+        if (body.deviceId) owner = await markOwner(env, request, body.deviceId);
+        return json({ ok: true, token, owner }, 200, origin, allowed);
+      }
+      if (path === '/admin/setup' && request.method === 'POST') {
+        const body = await readJson(request);
+        if (await adminHash(env)) return json({ ok: false, error: 'already_set' }, 409, origin, allowed);
+        const code = normCode(body.code);
+        if (code.length < 8) return json({ ok: false, error: 'too_short' }, 400, origin, allowed);
+        const id = cleanId(body.deviceId);
+        const rec = id ? await env.USAGE.get('dev:' + id, 'json') : null;
+        if (!rec || rec.plan !== 'owner') return json({ ok: false, error: 'setup_needs_owner' }, 403, origin, allowed);
+        const h = await sha256hex(code);
+        await env.USAGE.put('admin:hash', h);
+        return json({ ok: true, token: await adminTokenFor(env, h), owner: true }, 200, origin, allowed);
+      }
+      if (path === '/admin/owners' && request.method === 'POST') {
+        const body = await readJson(request);
+        if (!(await checkToken(env, body.token))) return json({ ok: false, error: 'bad_token' }, 401, origin, allowed);
+        const action = body.action || 'list';
+        const list = await env.USAGE.list({ prefix: 'dev:', limit: 1000 });
+        const owners = [];
+        for (const k of list.keys) {
+          const rec = await env.USAGE.get(k.name, 'json');
+          if (rec && rec.plan === 'owner') owners.push({ deviceId: rec.deviceId, since: rec.ownerSince || 0, lastSeen: rec.lastSeen || 0 });
+        }
+        if (action === 'clear') {
+          for (const o of owners) {
+            const rec = await env.USAGE.get('dev:' + o.deviceId, 'json');
+            if (!rec) continue;
+            rec.plan = 'trial';
+            rec.trialEndsAt = 0;
+            rec.used = 99;
+            rec.ownerSince = 0;
+            await env.USAGE.put('dev:' + rec.deviceId, JSON.stringify(rec));
+          }
+          return json({ ok: true, cleared: owners.length }, 200, origin, allowed);
+        }
+        return json({ ok: true, owners }, 200, origin, allowed);
       }
       if (path === '/admin/key' && request.method === 'POST') {
         const body = await readJson(request);
@@ -121,11 +160,12 @@ export default {
         const level = LEVELS[body.level] ? body.level : 'basic';
         const days = body.level === 'premium' ? Math.max(1, Math.min(365, +body.days || 30)) : 0;
         const count = Math.max(1, Math.min(50, +body.count || 1));
+        const maxUses = Math.max(1, Math.min(50, +body.uses || 1));
         const codes = [];
         for (let i = 0; i < count; i++) {
           const code = 'NBRA-' + block(4) + '-' + block(4);
           await env.USAGE.put('code:' + code, JSON.stringify({
-            level, grants: LEVELS[level].grants, days, used: 0, active: true, createdAt: Date.now(), note: body.note || ''
+            level, grants: LEVELS[level].grants, days, used: 0, uses: 0, maxUses, active: true, createdAt: Date.now(), note: body.note || ''
           }));
           codes.push(code);
         }
@@ -195,7 +235,11 @@ async function resolveAccess(env, request, deviceId) {
 
 function shape(rec, now, fresh) {
   let remaining = 0, unlimited = false, expired = false, reason = '';
-  if (rec.plan === 'premium') {
+  if (rec.plan === 'owner') {
+    unlimited = true;
+    remaining = -1;
+    reason = '';
+  } else if (rec.plan === 'premium') {
     unlimited = now < rec.expiresAt;
     expired = !unlimited;
     remaining = unlimited ? -1 : 0;
@@ -232,7 +276,7 @@ async function activate(env, request, deviceId, rawCode) {
   const entry = await env.USAGE.get('code:' + code, 'json');
   if (!entry) return { ok: false, error: 'bad_code' };
   if (!entry.active) return { ok: false, error: 'code_disabled' };
-  if (entry.level !== 'premium' && entry.grants > 0 && entry.used >= entry.grants) {
+  if (entry.maxUses && (entry.uses || 0) >= entry.maxUses && rec.code !== code) {
     return { ok: false, error: 'code_used_up' };
   }
 
@@ -248,6 +292,10 @@ async function activate(env, request, deviceId, rawCode) {
     rec.expiresAt = 0;
   }
   rec.activatedAt = now;
+  if (rec.code !== code || entry.uses === undefined) {
+    entry.uses = (entry.uses || 0) + (rec.code === code ? 0 : 1);
+    await env.USAGE.put('code:' + code, JSON.stringify(entry));
+  }
   await env.USAGE.put('dev:' + rec.deviceId, JSON.stringify(rec));
   return Object.assign({ activated: entry.level }, shape(rec, now, false));
 }
@@ -345,22 +393,34 @@ function findAudio(node) {
 
 /* ------------------------------ admin auth ------------------------------ */
 
-async function adminToken(env, code) {
-  const master = env.ADMIN_CODE || 'NABRA-ADMIN-2026';
-  if (String(code || '').trim().toUpperCase() !== String(master).trim().toUpperCase()) return null;
+async function sha256hex(s) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function normCode(code) { return String(code || '').trim().toUpperCase().replace(/\s+/g, ''); }
+async function adminHash(env) { return await env.USAGE.get('admin:hash'); }
+async function adminTokenFor(env, hash) {
   const day = new Date().toISOString().slice(0, 10);
-  return 'adm.' + (await hmac(env.CODE_SECRET || 'change-me', master + '|' + day));
+  return 'adm.' + (await hmac(env.CODE_SECRET || 'change-me', hash + '|' + day));
+}
+
+/* الكود مش بيتخزن — بنخزن الهاش بس. مفيش أي كود افتراضي شغال. */
+async function adminToken(env, code) {
+  const stored = await adminHash(env);
+  if (!stored) return null;
+  const h = await sha256hex(normCode(code));
+  if (h !== stored) return null;
+  return await adminTokenFor(env, stored);
 }
 
 async function checkToken(env, token) {
   if (!token) return false;
-  const day = new Date().toISOString().slice(0, 10);
-  const master = env.ADMIN_CODE || 'NABRA-ADMIN-2026';
-  const today = 'adm.' + (await hmac(env.CODE_SECRET || 'change-me', master + '|' + day));
-  if (token === today) return true;
+  const stored = await adminHash(env);
+  if (!stored) return false;
+  if (token === await adminTokenFor(env, stored)) return true;
   // tolerate a session that started yesterday
   const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
-  return token === 'adm.' + (await hmac(env.CODE_SECRET || 'change-me', master + '|' + y));
+  return token === 'adm.' + (await hmac(env.CODE_SECRET || 'change-me', stored + '|' + y));
 }
 
 /* ------------------------------ helpers ------------------------------ */
@@ -375,6 +435,27 @@ function deepMerge(a, b) {
     else a[k] = b[k];
   });
   return a;
+}
+
+async function markOwner(env, request, deviceId) {
+  const id = cleanId(deviceId);
+  if (!id) return false;
+  const fp = await fingerprint(request);
+  let rec = await env.USAGE.get('dev:' + id, 'json');
+  if (!rec) {
+    const prior = await env.USAGE.get('fp:' + fp, 'json');
+    if (prior && prior.deviceId) rec = await env.USAGE.get('dev:' + prior.deviceId, 'json');
+  }
+  const now = Date.now();
+  if (!rec) {
+    rec = { deviceId: id, plan: 'owner', used: 0, trialEndsAt: 0, expiresAt: 0, code: '', createdAt: now, lastSeen: now, fp };
+  }
+  rec.plan = 'owner';
+  rec.ownerSince = rec.ownerSince || now;
+  rec.lastSeen = now;
+  await env.USAGE.put('dev:' + rec.deviceId, JSON.stringify(rec));
+  await env.USAGE.put('fp:' + fp, JSON.stringify({ deviceId: rec.deviceId, at: now }), { expirationTtl: 60 * 60 * 24 * 400 });
+  return true;
 }
 
 async function getKey(env) {
