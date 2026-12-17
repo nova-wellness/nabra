@@ -566,6 +566,8 @@ img,svg,canvas,video{max-width:100%}
 .modes .glider{display:none}
 .modes .pill.on{background:linear-gradient(135deg,var(--gold),var(--gold2));box-shadow:0 10px 26px -10px rgba(255,171,94,.85)}
 .onb,.onb-h,.onb-steps li{text-align:start}
+
+@media(max-width:520px){.admin-tabs .chip{font-size:11.5px;padding:8px 10px}}
 </style>
 </head>
 <body>
@@ -2927,6 +2929,8 @@ function renderAdmin() {
     '<div class="chips admin-tabs" style="margin-bottom:14px">' + tabs.map(([id, l]) => '<button class="chip' + (adminTab === id ? ' on' : '') + '" data-atab="' + id + '">' + l + '</button>').join('') + '</div>' +
     '<div id="adminBody">' + body + '</div>');
   $$('[data-atab]').forEach((b) => { b.onclick = () => { adminTab = b.dataset.atab; renderAdmin(); }; });
+  const onTab = document.querySelector('.admin-tabs .chip.on');
+  if (onTab && onTab.scrollIntoView) { try { onTab.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {} }
   adminBind();
 }
 function adminBody() {
