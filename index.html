@@ -3116,10 +3116,31 @@ async function adminSession() {
   const code = await askCode('كود الأدمن', 'الكود بتاعك انتي بس');
   if (!code) return null;
   const r = await serverCall('/admin/login', { code });
+  if (!r.ok && r.data && r.data.error === 'needs_setup') return await setupAdminCode();
   if (!r.ok) { toast('كود الأدمن غلط', 'bad'); return null; }
   adminTok = r.data.token;
   if (r.data.owner) { await refreshSession(); toast('الجهاز ده بقى جهاز المالك ✓', 'good'); }
   return adminTok;
+}
+
+/* أول مرة: بتختاري كودك انتي. السيرفر بيحفظ الهاش بس، ومفيش كود افتراضي. */
+async function setupAdminCode() {
+  const c1 = await askCode('اختاري كود الأدمن بتاعك', '٨ حروف على الأقل — ومتقوليهوش لحد ولا في شات');
+  if (!c1) return null;
+  if (String(c1).trim().length < 8) { toast('الكود لازم ٨ حروف على الأقل', 'bad'); return null; }
+  const c2 = await askCode('اكتبي نفس الكود تاني', 'تأكيد');
+  if (!c2) return null;
+  if (String(c1).trim() !== String(c2).trim()) { toast('الكودين مش زي بعض', 'bad'); return null; }
+  const r = await serverCall('/admin/setup', { code: c1 });
+  if (r.ok && r.data.token) {
+    adminTok = r.data.token;
+    await refreshSession();
+    toast('كودك اتحفظ ✓ محدش يعرفه غيرك', 'good');
+    return adminTok;
+  }
+  const err = (r.data && r.data.error) || '';
+  toast(err === 'setup_needs_owner' ? 'افتحيها من الجهاز اللي متسجل مالك' : err === 'already_set' ? 'الكود اتظبط قبل كده — اكتبيه' : 'مقدرتش أحفظ الكود', 'bad');
+  return null;
 }
 async function openAdminGuarded(tab) {
   if (serverMode()) { if (await adminSession()) openAdmin(tab); return; }
