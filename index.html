@@ -539,6 +539,28 @@ html,body{max-width:100%;overflow-x:clip}
 .topbar-in{min-width:0}
 .top-actions{flex:0 0 auto}
 img,svg,canvas,video{max-width:100%}
+
+/* ---------- إضافات: قوالب · خطوات · نسختين · دفع ---------- */
+.tpl-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+@media(min-width:560px){.tpl-grid{grid-template-columns:repeat(3,1fr)}}
+.tpl-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:start;padding:12px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.045);color:var(--text);transition:.18s}
+.tpl-card:hover{border-color:rgba(255,210,138,.45);background:rgba(255,210,138,.08)}
+.tpl-card .tpl-em{font-size:20px;line-height:1}
+.tpl-card b{font-size:13px;font-weight:800}
+.tpl-card small{font-size:10.5px;color:var(--muted2)}
+.onb{margin-bottom:14px;padding:14px 16px;border-radius:20px;border:1px solid rgba(255,210,138,.3);background:linear-gradient(150deg,rgba(255,210,138,.13),rgba(157,140,255,.08))}
+.onb-h{font-weight:800;font-size:15px;margin-bottom:8px}
+.onb-steps{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.onb-steps li{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--muted)}
+.onb-steps b{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:rgba(255,210,138,.22);color:#ffe6bd;font-size:11px;flex:0 0 auto}
+.onb-acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.take-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.take-lb{font-size:11.5px;color:var(--muted2)}
+.take-hint{font-size:11px;color:var(--muted2)}
+.paybox{margin-top:12px;padding:12px;border-radius:16px;border:1px solid rgba(99,230,168,.28);background:rgba(99,230,168,.06);font-size:12.5px}
+.paybox b{display:block;margin-bottom:6px;color:#c9ffe4}
+.paybox ul{margin:0;padding-inline-start:18px;color:var(--muted);line-height:1.9}
+.paybox .btn{margin-top:8px}
 </style>
 </head>
 <body>
@@ -2672,17 +2694,24 @@ function projectLink() {
 async function renderLibrary() {
   const wrap = $('#libList');
   $$('#libTabs .chip').forEach((c) => c.classList.toggle('on', c.dataset.lib === S.libTab));
+  const q = String(S.libQuery || '').trim().toLowerCase();
   if (S.libTab === 'projects') {
-    const list = (await idbAll('projects')).sort((a, b) => b.at - a.at);
+    let list = (await idbAll('projects')).sort((a, b) => b.at - a.at);
+    if (q) list = list.filter((p) => String(p.name).toLowerCase().includes(q));
     $('#libCount').textContent = list.length + ' مشروع';
-    wrap.innerHTML = list.length ? list.map((p) => '<div class="lib-item"><div class="ic">📝</div><div class="txt"><b>' + esc(p.name) + '</b><small>' + new Date(p.at).toLocaleDateString('ar-EG') + ' · ' + esc({ voice: 'تعليق', dialogue: 'حوار', poem: 'قصيدة', song: 'أغنية' }[p.state.mode] || '') + '</small></div><div class="acts2"><button data-open="' + p.id + '">↗</button><button data-pdel="' + p.id + '">✕</button></div></div>').join('') : '<div class="empty-lib"><div class="big">📝</div>مفيش مشاريع محفوظة. احفظي مشروع من الاستوديو.</div>';
+    wrap.innerHTML = list.length ? list.map((p) => '<div class="lib-item"><div class="ic">📝</div><div class="txt"><b>' + esc(p.name) + '</b><small>' + new Date(p.at).toLocaleDateString('ar-EG') + ' · ' + esc({ voice: 'تعليق', dialogue: 'حوار', poem: 'قصيدة', song: 'أغنية' }[p.state.mode] || '') + '</small></div><div class="acts2"><button data-open="' + p.id + '" title="افتحي">↗</button><button data-pren="' + p.id + '" title="غيّري الاسم">✎</button><button data-pdup="' + p.id + '" title="نسخة">⧉</button><button data-pdel="' + p.id + '" title="امسحي">✕</button></div></div>').join('') : '<div class="empty-lib"><div class="big">📝</div>' + (q ? 'مفيش مشروع بالاسم ده' : 'مفيش مشاريع محفوظة. احفظي مشروع من الاستوديو.') + '</div>';
     $$('[data-open]').forEach((b) => { b.onclick = async () => { const p = await idbGet('projects', b.dataset.open); applySnapshot(p.state); setTab('studio'); toast('اتفتح المشروع', 'good'); }; });
+    $$('[data-pren]').forEach((b) => { b.onclick = async () => { const p = await idbGet('projects', b.dataset.pren); if (!p) return; const n = prompt('اسم المشروع', p.name); if (!n || !n.trim()) return; p.name = n.trim(); await idbPut('projects', p); renderLibrary(); toast('الاسم اتغير', 'good'); }; });
+    $$('[data-pdup]').forEach((b) => { b.onclick = async () => { const p = await idbGet('projects', b.dataset.pdup); if (!p) return; const c = Object.assign({}, p, { id: 'p' + Date.now().toString(36), name: p.name + ' (نسخة)', at: Date.now() }); await idbPut('projects', c); renderLibrary(); toast('اتعملت نسخة', 'good'); }; });
     $$('[data-pdel]').forEach((b) => { b.onclick = async () => { await idbDel('projects', b.dataset.pdel); renderLibrary(); }; });
   } else {
-    const list = (await idbAll('clips')).sort((a, b) => b.at - a.at);
+    let list = (await idbAll('clips')).sort((a, b) => b.at - a.at);
+    if (q) list = list.filter((c) => String(c.title).toLowerCase().includes(q));
     $('#libCount').textContent = list.length + ' مقطع';
-    wrap.innerHTML = list.length ? list.map((c) => '<div class="lib-item"><div class="ic">🎧</div><div class="txt"><b>' + esc(c.title) + '</b><small>' + fmtTime(c.dur) + ' · ' + esc(c.mode) + ' · ' + new Date(c.at).toLocaleDateString('ar-EG') + '</small></div><div class="acts2"><button data-play="' + c.id + '">▶</button><button data-dl="' + c.id + '">⤓</button><button data-cdel="' + c.id + '">✕</button></div></div>').join('') : '<div class="empty-lib"><div class="big">🎧</div>مفيش مقاطع لسه. ولّدي صوت واحفظيه.</div>';
-    $$('[data-play]').forEach((b) => { b.onclick = async () => { const c = await idbGet('clips', b.dataset.play); playBlob(c.blob); }; });
+    wrap.innerHTML = list.length ? list.map((c) => '<div class="lib-item"><div class="ic">🎧</div><div class="txt"><b>' + esc(c.title) + '</b><small>' + fmtTime(c.dur) + ' · ' + esc(c.mode) + ' · ' + new Date(c.at).toLocaleDateString('ar-EG') + '</small></div><div class="acts2"><button data-play="' + c.id + '" title="شغّلي">▶</button><button data-ren="' + c.id + '" title="غيّري الاسم">✎</button><button data-dup="' + c.id + '" title="نسخة">⧉</button><button data-dl="' + c.id + '" title="نزّلي">⤓</button><button data-cdel="' + c.id + '" title="امسحي">✕</button></div></div>').join('') : '<div class="empty-lib"><div class="big">🎧</div>' + (q ? 'مفيش مقطع بالاسم ده' : 'مفيش مقاطع لسه. ولّدي صوت واحفظيه.') + '</div>';
+    $$('[data-play]').forEach((b) => { b.onclick = async () => { const c = await idbGet('clips', b.dataset.play); if (c) playBlob(c.blob); }; });
+    $$('[data-ren]').forEach((b) => { b.onclick = async () => { const c = await idbGet('clips', b.dataset.ren); if (!c) return; const n = prompt('اسم المقطع', c.title); if (!n || !n.trim()) return; c.title = n.trim(); await idbPut('clips', c); renderLibrary(); toast('الاسم اتغير', 'good'); }; });
+    $$('[data-dup]').forEach((b) => { b.onclick = async () => { const c = await idbGet('clips', b.dataset.dup); if (!c) return; const n = Object.assign({}, c, { id: 'c' + Date.now().toString(36), title: c.title + ' (نسخة)', at: Date.now() }); await idbPut('clips', n); renderLibrary(); toast('اتعملت نسخة', 'good'); }; });
     $$('[data-dl]').forEach((b) => { b.onclick = async () => { const c = await idbGet('clips', b.dataset.dl); download(c.blob, 'نبرة-' + c.title.slice(0, 30) + (c.blob.type.includes('mpeg') ? '.mp3' : '.wav')); }; });
     $$('[data-cdel]').forEach((b) => { b.onclick = async () => { await idbDel('clips', b.dataset.cdel); renderLibrary(); }; });
   }
@@ -2691,6 +2720,8 @@ async function renderLibrary() {
 /* ---------- plans / codes ---------- */
 function renderPlans() {
   const price = CONFIG.prices.monthly, cur = CONFIG.prices.currency;
+  const wallet = (CONFIG.pay && CONFIG.pay.wallet) ? String(CONFIG.pay.wallet) : '';
+  const insta = (CONFIG.pay && CONFIG.pay.instapay) ? String(CONFIG.pay.instapay) : '';
   $('#plansWrap').innerHTML =
     '<div class="plan"><h3>تجربة</h3><div class="price">0 <small>' + esc(cur) + '</small></div>' +
     '<ul><li><span class="tick">✓</span> ' + (serverMode() ? '48 ساعة و3 توليدات' : CONFIG.free.perMonth + ' توليدة في الشهر') + '</li>' +
@@ -2707,11 +2738,18 @@ function renderPlans() {
     '<li><span class="tick">✓</span> MP3 + WAV + SRT</li>' +
     '<li><span class="tick">✓</span> مشاريع ومكتبة بلا حدود</li>' +
     '<li><span class="tick">✓</span> الدفع: ' + esc(CONFIG.pay.methods) + '</li></ul>' +
+    '<div class="paybox"><b>إزاي تدفعي من مصر</b><ul>' +
+    '<li>فودافون كاش على الرقم اللي هيوصلك على واتساب' + (wallet ? ' (' + esc(wallet) + ')' : '') + '</li>' +
+    '<li>إنستاباي على نفس الرقم' + (insta ? ' · ' + esc(insta) : '') + '</li>' +
+    '<li>بعد التحويل ابعتيلنا صورة التحويل على واتساب، والكود بيوصلك على طول</li></ul>' +
+    (wallet ? '<button class="btn sm" id="copyWallet">انسخي رقم المحفظة</button>' : '<div class="note" style="margin:8px 0 0"><span class="i">ⓘ</span><span>رقم المحفظة أو إنستاباي بيتضاف من لوحة التحكم ← النصوص والأسعار، وبيظهر هنا على طول.</span></div>') +
+    '</div>' +
     '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">' +
     '<a class="btn primary sm" href="https://wa.me/' + esc(CONFIG.whatsapp) + '" target="_blank" rel="noopener">اطلبي الكود</a>' +
     '<button class="btn sm" id="proActivate">عندي كود</button></div>' +
     '<div class="note"><span class="i">ⓘ</span><span>' + esc(CONFIG.pay.note) + '</span></div></div>';
   const pa = $('#proActivate'); if (pa) pa.onclick = () => { $('#codeInput').focus(); };
+  const cw = $('#copyWallet'); if (cw) cw.onclick = () => { copyText(wallet); toast('الرقم اتنسخ', 'good'); };
 }
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h >>> 0; }
 function makeCode(plan, days) {
@@ -3412,6 +3450,216 @@ window.addEventListener('DOMContentLoaded', async () => {
     } catch (e) {}
   }
 });
+
+/* ================= نبرة — إضافات: قوالب، مدة، أول مرة، نسختين، مكتبة ================= */
+const NABRA_TPL = [
+  { id: 'clinic', em: '🦷', name: 'إعلان عيادة أسنان', tag: 'عيادات', secs: 20, scene: 'ad', emotion: 'confident', pace: 'normal',
+    text: 'وجع الضرس مش حاجة تعيشي بيها.\nفي عيادة [اسم العيادة] بنعالج من غير ألم، والمواعيد بتوصل في نفس اليوم.\nالكشف الأول ببلاش لحد آخر الشهر.\nكلمينا على [الرقم] واحجزي ميعادك.' },
+  { id: 'nutri', em: '🥗', name: 'إعلان عيادة تغذية', tag: 'عيادات', secs: 25, scene: 'ad', emotion: 'warm', pace: 'normal',
+    text: 'لو عملتي دايت قبل كده ورجعتي لنفس الوزن، المشكلة مش في إرادتك.\nفي [اسم العيادة] بنبني خطة أكل تناسب يومك ومصاريفك، ومتابعة كل أسبوع لحد ما توصلي.\nأول استشارة بـ[السعر]، والتحليل علينا.' },
+  { id: 'course', em: '🎓', name: 'مقدمة كورس أونلاين', tag: 'كورسات', secs: 30, scene: 'teach', emotion: 'confident', pace: 'normal',
+    text: 'الكورس ده مش فيديوهات تتفرجي عليها وخلاص.\nكل أسبوع درس صغير، تمرين عملي، ومتابعة على شغلك.\nولو خلصتيه لآخره، هتكوني عملتي حاجة تقدر تتقدمي بيها.\nالأماكن محدودة، والتسجيل بيقفل يوم [التاريخ].' },
+  { id: 'hook', em: '⚡', name: 'هوك ريلز (٣ ثواني)', tag: 'ريلز', secs: 6, scene: 'hype', emotion: 'excited', pace: 'fast',
+    text: 'تسعين في المية من اللي بيبدأوا مبيعرفوش يكملوا، ومش بسبب الوقت. بسبب البداية الغلط.' },
+  { id: 'testi', em: '💬', name: 'شهادة عميل', tag: 'ريلز', secs: 20, scene: 'podcast', emotion: 'tender', pace: 'normal',
+    text: 'أنا كنت بخاف أتكلم قدام كاميرا.\nبعد شهرين، بقيت بسجل تلات فيديوهات في اليوم ومش محتاجة أعيد.\nالفرق مكانش في الكاميرا، كان في الطريقة.' },
+  { id: 'offer', em: '🎁', name: 'عرض آخر أيام', tag: 'إعلانات', secs: 15, scene: 'ad', emotion: 'excited', pace: 'fast',
+    text: 'آخر تلات أيام.\nاللي بيحجز النهاردة بياخد جلسة زيادة ببلاش.\nالدفع فودافون كاش أو إنستاباي، والكود بيوصلك على واتساب.' },
+  { id: 'remind', em: '⏰', name: 'تذكير موعد', tag: 'خدمة عملاء', secs: 10, scene: 'podcast', emotion: 'warm', pace: 'slow',
+    text: 'فاكرة ميعادك بكرة الساعة ستة؟\nلو محتاجة تغيري الوقت، كلمينا قبل الضهر.' },
+  { id: 'about', em: '🏥', name: 'تعريف بالعيادة', tag: 'عيادات', secs: 25, scene: 'doc', emotion: 'formal', pace: 'normal',
+    text: 'من أول ما تدخلي، هتلاقي حد يستقبلك بالاسم، مش برقم.\nفي [اسم العيادة] بنشرحلك كل خطوة قبل ما نعملها، وبنقولك التكلفة قبل ما تبدأي.\nعشان ترجعي مطمنة، مش مستنية.' }
+];
+
+const NABRA_LENS = [0, 15, 30, 45, 60];
+if (S.targetSec === undefined) S.targetSec = LS.get('targetSec', 0);
+if (S.libQuery === undefined) S.libQuery = '';
+S.takes = null;
+
+function nWords(t) { return stripTags(t).split(/\s+/).filter(Boolean).length; }
+function nEst(t) { return Math.max(1, Math.round(nWords(t) / 2.6)); }
+
+function fitToTarget(raw, secs) {
+  if (!secs) return { text: raw, cut: '', note: '' };
+  const target = Math.max(3, Math.round(secs * 2.6));
+  const w = nWords(raw);
+  if (w > target) {
+    const sentences = raw.split(/(?<=[.!?؟…])\s+|\n+/).filter(Boolean);
+    const keep = []; let count = 0; const cut = [];
+    sentences.forEach((s) => {
+      const c = nWords(s);
+      if (count + c <= target) { keep.push(s); count += c; } else { cut.push(s); }
+    });
+    if (!keep.length) {
+      const ws = stripTags(raw).split(/\s+/);
+      return { text: ws.slice(0, target).join(' '), cut: ws.slice(target).join(' '), note: 'قصّرت النص من ' + w + ' لـ ' + target + ' كلمة عشان توصلي ' + secs + ' ثانية.' };
+    }
+    return { text: keep.join(' '), cut: cut.join(' '), note: 'قصّرت ' + (w - count) + ' كلمة عشان توصلي ' + secs + ' ثانية.' };
+  }
+  if (w < target * 0.8) {
+    const parts = raw.split(/\n+/).filter(Boolean);
+    const gaps = Math.max(1, Math.min(6, Math.round((target - w) / 4)));
+    const filled = parts.join('\n<short pause>\n');
+    return { text: filled, cut: '', note: 'النص أقصر من ' + secs + ' ثانية، فزوّدت وقفات (' + gaps + ') بدل ما أمدّ الكلام من دمّه.' };
+  }
+  return { text: raw, cut: '', note: 'النص مناسب لمدة ' + secs + ' ثانية تقريبًا.' };
+}
+
+function renderLenChips() {
+  const box = $('#voLenChips');
+  if (!box) return;
+  box.innerHTML = NABRA_LENS.map((s) => '<button class="chip' + (S.targetSec === s ? ' on' : '') + '" data-len="' + s + '">' + (s ? s + ' ثانية' : 'من غير حد') + '</button>').join('');
+  $$('#voLenChips [data-len]').forEach((b) => {
+    b.onclick = () => { S.targetSec = +b.dataset.len; LS.set('targetSec', S.targetSec); renderLenChips(); updateLenEst(); };
+  });
+}
+function updateLenEst() {
+  const el = $('#voLenEst');
+  if (!el) return;
+  const ta = $('#voText');
+  const txt = ta ? ta.value : (S.text || '');
+  const est = nEst(txt);
+  let s = '≈ ' + est + ' ثانية';
+  if (S.targetSec) s += (est > S.targetSec ? ' · هيتقصّر لـ ' + S.targetSec : est < S.targetSec * 0.8 ? ' · هيتمدد لـ ' + S.targetSec : ' · مظبوط على ' + S.targetSec);
+  el.textContent = s;
+}
+
+function openTemplates() {
+  openSheet('<div class="grab"></div><div class="sheet-head"><h2>قوالب جاهزة</h2><button class="x" data-close="1">✕</button></div>' +
+    '<div class="note" style="margin-top:0"><span class="i">ⓘ</span><span>دوسي على قالب، وهو يتكتب في الاستوديو بالمشهد والنبرة بتوعه. غيّري اللي بين الأقواس [زي كده] بحاجاتك.</span></div>' +
+    '<div class="tpl-grid">' + NABRA_TPL.map((t) => '<button class="tpl-card" data-tpl="' + t.id + '"><span class="tpl-em">' + t.em + '</span><b>' + esc(t.name) + '</b><small>' + esc(t.tag) + ' · ' + t.secs + ' ثانية</small></button>').join('') + '</div>');
+  $$('[data-tpl]').forEach((b) => {
+    b.onclick = () => {
+      const t = NABRA_TPL.find((x) => x.id === b.dataset.tpl);
+      if (!t) return;
+      S.mode = 'voice'; S.text = t.text; S.scene = t.scene; S.emotion = t.emotion; S.pace = t.pace; S.targetSec = t.secs; S.engineText = null;
+      LS.set('targetSec', S.targetSec);
+      const ta = $('#voText'); if (ta) ta.value = t.text;
+      closeSheet(); setMode('voice'); setTab('studio'); renderAll(); renderLenChips(); updateLenEst();
+      toast('القالب جاهز — عدّلي اللي بين الأقواس وولّدي', 'good');
+    };
+  });
+}
+
+function applyTargetToText() {
+  if (!S.targetSec) return;
+  const ta = $('#voText');
+  const raw = ta ? ta.value : (S.text || '');
+  if (!raw.trim()) return;
+  const r = fitToTarget(raw, S.targetSec);
+  if (!r.note) return;
+  if (r.text !== raw) { if (ta) ta.value = r.text; S.text = r.text; S.engineText = null; updateCounts(); updateLenEst(); }
+  const host = $('#voFitNote');
+  if (host) {
+    host.innerHTML = '<div class="note" style="margin:8px 0 0"><span class="i">✂️</span><span>' + esc(r.note) +
+      (r.cut ? ' <details><summary>اللي اتشال</summary><div style="margin-top:6px">' + esc(r.cut) + '</div></details>' : '') + '</span></div>';
+  }
+  if (r.cut) toast(r.note, 'good');
+}
+
+function nOnboard() {
+  const v = $('#view-studio');
+  if (!v || LS.get('onbDone', false) || $('#onbCard')) return;
+  const card = document.createElement('div');
+  card.className = 'onb';
+  card.id = 'onbCard';
+  card.innerHTML = '<div class="onb-h">٣ خطوات وتسمعي الصوت</div>' +
+    '<ol class="onb-steps"><li><b>١</b> اكتبي النص أو اختاري قالب جاهز</li><li><b>٢</b> اختاري الصوت والمشهد</li><li><b>٣</b> دوسي «ولّدي الصوت» واسمعي</li></ol>' +
+    '<div class="onb-acts"><button class="btn sm primary" id="onbTpl">ابدأي بقالب جاهز</button><button class="btn sm" id="onbSkip">تمام، فهمت</button></div>';
+  v.insertBefore(card, v.firstChild);
+  $('#onbTpl').onclick = () => { LS.set('onbDone', true); card.remove(); openTemplates(); };
+  $('#onbSkip').onclick = () => { LS.set('onbDone', true); card.remove(); };
+}
+
+function afterPlayer() {
+  try {
+    const card = $('#playerCard');
+    const p = S.player;
+    if (!card || !p || p.state !== 'ready' || !card.querySelector('.acts')) return;
+    if ($('#takeBar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'takeBar';
+    bar.className = 'take-bar';
+    if (S.takes && S.takes.b) {
+      bar.innerHTML = '<span class="take-lb">نسختين:</span>' +
+        '<button class="chip' + (S.player === S.takes.a ? ' on' : '') + '" id="takeA">الأولى</button>' +
+        '<button class="chip' + (S.player === S.takes.b ? ' on' : '') + '" id="takeB">التانية' + (S.takes.altLabel ? ' · ' + esc(S.takes.altLabel) : '') + '</button>';
+      const a = $('#takeA'), b = $('#takeB');
+      if (a) a.onclick = () => { S.player = S.takes.a; renderPlayer(); };
+      if (b) b.onclick = () => { S.player = S.takes.b; renderPlayer(); };
+    } else {
+      bar.innerHTML = '<button class="btn sm" id="takeNew">🔁 نسخة تانية بنبرة مختلفة</button><span class="take-hint">النسخة الأولى مش دايمًا أحسن واحدة</span>';
+      const nb = $('#takeNew');
+      if (nb) nb.onclick = secondTake;
+    }
+    card.appendChild(bar);
+  } catch (e) {}
+}
+
+async function secondTake() {
+  if (!S.player || S.player.state !== 'ready') return;
+  const alts = ['confident', 'warm', 'excited', 'calm', 'tender'];
+  const altId = alts.find((x) => x !== S.emotion) || 'confident';
+  const alt = EMOTIONS.find((e) => e.id === altId) || EMOTIONS[0];
+  S.takes = { a: S.player };
+  const prev = S.emotion;
+  S.emotion = altId;
+  const btn = $('#takeNew');
+  if (btn) { btn.textContent = 'بنجهّز نسخة تانية…'; btn.disabled = true; }
+  try {
+    await generate();
+    if (S.player && S.player.state === 'ready' && S.player !== S.takes.a) {
+      S.takes.b = S.player; S.takes.altLabel = alt.label;
+      toast('النسخة التانية جاهزة — قارني واختاري', 'good');
+    } else {
+      S.takes = null;
+      toast('النسخة التانية مجابتش صوت', 'bad');
+    }
+  } catch (e) {
+    S.takes = null;
+  } finally {
+    S.emotion = prev;
+    renderPlayer();
+  }
+}
+
+(function nabraExtrasInit() {
+  const _gen = generate;
+  generate = async function () { S.takes = null; try { applyTargetToText(); } catch (e) {} return _gen(); };
+  const _rp = renderPlayer;
+  renderPlayer = function () { _rp.apply(null, arguments); afterPlayer(); };
+
+  function wire() {
+    const ex = $('#voExample');
+    if (ex && !$('#voTpls')) {
+      const b = document.createElement('button');
+      b.className = 'btn sm'; b.id = 'voTpls'; b.textContent = '📋 قوالب جاهزة';
+      ex.parentElement.insertBefore(b, ex);
+      b.onclick = openTemplates;
+    }
+    const ta = $('#voText');
+    if (ta && !$('#voLenChips')) {
+      const f = document.createElement('div');
+      f.className = 'field';
+      f.innerHTML = '<div class="label"><span>المدة المستهدفة</span><span class="sub" id="voLenEst">≈ 0 ثانية</span></div><div class="chips" id="voLenChips"></div><div id="voFitNote"></div>';
+      ta.closest('.field').insertAdjacentElement('afterend', f);
+      renderLenChips(); updateLenEst();
+      ta.addEventListener('input', updateLenEst);
+    }
+    const lib = $('#libList');
+    if (lib && !$('#libSearch')) {
+      const inp = document.createElement('input');
+      inp.className = 'inp'; inp.id = 'libSearch'; inp.placeholder = 'دوّري على اسم…';
+      inp.style.margin = '10px 0';
+      inp.oninput = () => { S.libQuery = inp.value; renderLibrary(); };
+      lib.parentElement.insertBefore(inp, lib);
+    }
+    nOnboard();
+    updateLenEst();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(wire, 300));
+  else setTimeout(wire, 300);
+})();
 </script>
 </body>
 </html>
