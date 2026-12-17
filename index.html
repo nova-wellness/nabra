@@ -561,6 +561,11 @@ img,svg,canvas,video{max-width:100%}
 .paybox b{display:block;margin-bottom:6px;color:#c9ffe4}
 .paybox ul{margin:0;padding-inline-start:18px;color:var(--muted);line-height:1.9}
 .paybox .btn{margin-top:8px}
+
+/* ---------- تصحيح مؤشر الوضع النشط + محاذاة الكارت ---------- */
+.modes .glider{display:none}
+.modes .pill.on{background:linear-gradient(135deg,var(--gold),var(--gold2));box-shadow:0 10px 26px -10px rgba(255,171,94,.85)}
+.onb,.onb-h,.onb-steps li{text-align:start}
 </style>
 </head>
 <body>
@@ -3633,8 +3638,10 @@ async function secondTake() {
     const ex = $('#voExample');
     if (ex && !$('#voTpls')) {
       const b = document.createElement('button');
-      b.className = 'btn sm'; b.id = 'voTpls'; b.textContent = '📋 قوالب جاهزة';
-      ex.parentElement.insertBefore(b, ex);
+      b.className = 'chip'; b.id = 'voTpls'; b.textContent = '📋 قوالب جاهزة';
+      b.style.cssText = 'background:linear-gradient(135deg,rgba(99,230,168,.18),rgba(157,140,255,.14));border-color:rgba(99,230,168,.4)';
+      const anchor = $('#voDoctor') || ex;
+      anchor.parentElement.insertBefore(b, anchor);
       b.onclick = openTemplates;
     }
     const ta = $('#voText');
