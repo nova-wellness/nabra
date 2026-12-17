@@ -2929,8 +2929,10 @@ function renderAdmin() {
     '<div class="chips admin-tabs" style="margin-bottom:14px">' + tabs.map(([id, l]) => '<button class="chip' + (adminTab === id ? ' on' : '') + '" data-atab="' + id + '">' + l + '</button>').join('') + '</div>' +
     '<div id="adminBody">' + body + '</div>');
   $$('[data-atab]').forEach((b) => { b.onclick = () => { adminTab = b.dataset.atab; renderAdmin(); }; });
-  const onTab = document.querySelector('.admin-tabs .chip.on');
-  if (onTab && onTab.scrollIntoView) { try { onTab.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {} }
+  setTimeout(() => {
+    const onTab = document.querySelector('.admin-tabs .chip.on');
+    if (onTab && onTab.scrollIntoView) { try { onTab.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {} }
+  }, 140);
   adminBind();
 }
 function adminBody() {
