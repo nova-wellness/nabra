@@ -4,7 +4,7 @@
     "hero": "صوتك بيبدأ من هنا",
     "plans": "اختاري الخطة اللي تناسبك، والاشتراك بكود بيشتغل على أي جهاز.",
     "contact": "للاشتراك أو أي سؤال، كلميني على واتساب.",
-    "freeBlurb": "جرّبي كل حاجة. 12 توليدة في الشهر، من غير كارت."
+    "freeBlurb": "جرّبي كل حاجة من غير كارت. مدة التجربة وعدد التوليدات بيظهرولك جوه التطبيق."
   },
   "prices": {
     "monthly": 149,
@@ -17,7 +17,6 @@
   },
   "whatsapp": "201060713242",
   "free": {
-    "perMonth": 12,
     "maxChars": 600,
     "previews": 20,
     "library": 5,
@@ -28,7 +27,6 @@
   "pro": {
     "maxChars": 5000
   },
-  "adminCode": "NABRA-ADMIN-2026",
   "hiddenVoices": [],
   "hiddenScenes": [],
   "serverUrl": "https://nabra.menomone313.workers.dev"
